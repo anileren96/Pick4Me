@@ -24,11 +24,12 @@
     border-radius: 14px; padding: 20px; margin-bottom: 18px;
   }
   label { display: block; font-size: .85rem; color: var(--muted); margin-bottom: 6px; }
-  input[type="file"] {
+  input[type="file"], textarea {
     width: 100%; padding: 12px; background: #10131a;
     border: 1px dashed var(--border); border-radius: 10px;
-    color: var(--text); cursor: pointer;
+    color: var(--text); cursor: pointer; font-family: monospace; font-size: .8rem;
   }
+  textarea { border-style: solid; resize: vertical; min-height: 80px; }
   .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
   @media (max-width: 600px) { .grid { grid-template-columns: 1fr; } }
   .genres { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -65,23 +66,28 @@
   .stats { color: var(--muted); font-size: .85rem; margin-top: 10px; text-align: center; }
   .stats-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 10px; flex-wrap: wrap; }
   .stats-row .stats { margin: 0; text-align: left; }
-  .btn-group { display: flex; gap: 8px; }
-  .btn-clear, .btn-share {
-    background: transparent; border: 1px solid var(--border); color: var(--text);
-    padding: 8px 14px; border-radius: 8px; font-size: .8rem;
-    cursor: pointer; transition: .15s; display: none; align-items: center; gap: 6px;
+  
+  .btn-group { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+  .btn-action {
+    flex: 1; min-width: 140px; background: #232833; border: 1px solid var(--border); color: var(--text);
+    padding: 10px 14px; border-radius: 8px; font-size: .8rem;
+    cursor: pointer; transition: .15s; display: none; align-items: center; justify-content: center; gap: 6px;
   }
-  .btn-clear { border-color: #5a2a2a; color: #ff8a8a; }
-  .btn-clear:hover { background: rgba(255,138,138,.1); }
-  .btn-share { border-color: var(--accent2); color: var(--accent2); }
-  .btn-share:hover { background: rgba(79,140,255,.1); }
-  .btn-clear.show, .btn-share.show { display: inline-flex; }
+  .btn-action:hover { background: #2d333f; }
+  .btn-action.primary { background: var(--accent2); color: #fff; border-color: var(--accent2); font-weight: 600;}
+  .btn-action.primary:hover { filter: brightness(1.1); }
+  .btn-action.danger { border-color: #5a2a2a; color: #ff8a8a; flex: none; background: transparent;}
+  .btn-action.danger:hover { background: rgba(255,138,138,.1); }
+  .btn-action.show { display: inline-flex; }
+
+  .import-area { display: none; margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--border); }
+  .import-area.show { display: block; }
 
   .toast {
     position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%) translateY(100px);
     background: #232833; color: #fff; padding: 12px 24px; border-radius: 10px;
     border: 1px solid var(--accent2); font-size: .9rem; opacity: 0; transition: .3s;
-    z-index: 1000; pointer-events: none;
+    z-index: 1000; pointer-events: none; text-align: center;
   }
   .toast.show { transform: translateX(-50%) translateY(0); opacity: 1; }
 
@@ -126,17 +132,28 @@
 <body>
 <div class="app">
   <h1>🎬 IMDb Watchlist Random Picker</h1>
-  <p class="sub">Watchlist CSV'ni yükle, filtrele, rastgele bir yapım seç. Veriler tarayıcında saklanır.</p>
+  <p class="sub">Watchlist CSV'ni yükle, filtrele, rastgele bir yapım seç.</p>
 
   <div class="card">
     <label>1. IMDb CSV dosyan</label>
     <input type="file" id="fileInput" accept=".csv" />
+    
     <div class="stats-row">
       <div class="stats" id="fileStats">Henüz dosya yüklenmedi.</div>
-      <div class="btn-group">
-        <button class="btn-share" id="shareBtn">🔗 Cihazlar arası aktar (Link Kopyala)</button>
-        <button class="btn-clear" id="clearBtn">Temizle</button>
-      </div>
+    </div>
+    
+    <!-- Cihazlar arası aktarım butonları -->
+    <div class="btn-group" id="actionButtons" style="display:none;">
+      <button class="btn-action primary" id="shareCodeBtn">📋 Kodu Kopyala</button>
+      <button class="btn-action" id="shareFileBtn">💾 Dosya İndir (.json)</button>
+      <button class="btn-action danger" id="clearBtn">Sil</button>
+    </div>
+
+    <!-- Diğer cihazdan yapıştırma alanı -->
+    <div class="import-area" id="importArea">
+      <label>Kodu buraya yapıştırın:</label>
+      <textarea id="importText" placeholder="Kopyaladığınız uzun kodu buraya yapıştırın..."></textarea>
+      <button class="btn-action primary" id="doImportBtn" style="margin-top:8px; display:flex; width:100%;">Yapıştırılan Kodu Yükle</button>
     </div>
   </div>
 
@@ -170,7 +187,8 @@
   <div class="result" id="result"></div>
 </div>
 
-<div class="toast" id="toast">Link panoya kopyalandı!</div>
+<input type="file" id="fileImportInput" accept=".json" style="display:none;" />
+<div class="toast" id="toast">İşlem başarılı!</div>
 
 <script>
 (function () {
@@ -188,7 +206,13 @@
   const fileInput   = document.getElementById("fileInput");
   const fileStats   = document.getElementById("fileStats");
   const clearBtn    = document.getElementById("clearBtn");
-  const shareBtn    = document.getElementById("shareBtn");
+  const shareCodeBtn= document.getElementById("shareCodeBtn");
+  const shareFileBtn= document.getElementById("shareFileBtn");
+  const actionButtons = document.getElementById("actionButtons");
+  const importArea  = document.getElementById("importArea");
+  const importText  = document.getElementById("importText");
+  const doImportBtn = document.getElementById("doImportBtn");
+  const fileImportInput = document.getElementById("fileImportInput");
   const genresEl    = document.getElementById("genres");
   const typesEl     = document.getElementById("types");
   const minRatingEl = document.getElementById("minRating");
@@ -207,11 +231,32 @@
     setTimeout(() => toastEl.classList.remove("show"), 3000);
   }
 
-  // ---------- Base64 (URL Safe) & UTF-8 Çevirici ----------
-  // Standart btoa() türkçe karakterleri bozar, bu yüzden encodeURIComponent kullanıyoruz.
-  function encodeData(obj) {
+  // ---------- Veriyi Sadece Gerekli Sütunlara İndirge ----------
+  // URL veya metin kodunun boyutunu ciddi şekilde küçültür.
+  function compactRows(rows) {
+    return rows.map(r => ({
+      t: r["Title"] || "",
+      y: r["Year"] || "",
+      r: r["IMDb Rating"] || "",
+      ty: r["Title Type"] || "",
+      g: r["Genres"] || "",
+      c: r["Const"] || "",
+      u: r["URL"] || ""
+    }));
+  }
+  function expandRows(compact) {
+    return compact.map(c => ({
+      "Title": c.t, "Year": c.y, "IMDb Rating": c.r,
+      "Title Type": c.ty, "Genres": c.g, "Const": c.c, "URL": c.u
+    }));
+  }
+
+  // ---------- Base64 & Sıkıştırma ----------
+  function encodeData(rows) {
     try {
-      const json = JSON.stringify(obj);
+      const compact = compactRows(rows);
+      const json = JSON.stringify(compact);
+      // URI encode ile türkçe karakterleri güvene al, ardından btoa
       return btoa(encodeURIComponent(json)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
     } catch (e) { return ""; }
   }
@@ -219,7 +264,8 @@
     try {
       str = str.replace(/-/g, '+').replace(/_/g, '/');
       while (str.length % 4) str += '=';
-      return JSON.parse(decodeURIComponent(atob(str)));
+      const json = decodeURIComponent(atob(str));
+      return expandRows(JSON.parse(json));
     } catch (e) { return null; }
   }
 
@@ -268,23 +314,19 @@
   function init() {
     let saved = null;
 
-    // 1. URL'de veri var mı kontrol et (#import=...)
+    // URL'de veri var mı? (#import=...)
     const hash = window.location.hash;
     if (hash && hash.startsWith("#import=")) {
       const b64 = hash.replace("#import=", "");
       const decoded = decodeData(b64);
       if (decoded && Array.isArray(decoded) && decoded.length > 0) {
-        // URL'den gelen veriyi localStorage'a kaydet
         saved = { savedAt: Date.now(), rows: decoded };
         saveWatchlist(decoded);
         showToast("Watchlist linkten başarıyla yüklendi!");
-        
-        // URL'yi temizle (adres çubuğunda devasa link kalmasın)
         history.replaceState(null, "", window.location.pathname + window.location.search);
       }
     }
 
-    // 2. URL'den gelmediyse localStorage'dan yükle
     if (!saved) saved = loadWatchlist();
 
     if (saved) {
@@ -311,13 +353,13 @@
   function renderWatchlistLoaded(savedAt) {
     const when = savedAt ? new Date(savedAt).toLocaleString("tr-TR") : "";
     fileStats.textContent = `✔️ ${allRows.length} yapım kayıtlı.${when ? " (yüklenme: " + when + ")" : ""}`;
-    clearBtn.classList.add("show");
-    shareBtn.classList.add("show");
+    actionButtons.style.display = "flex";
+    importArea.classList.remove("show"); // Başarılı yüklemeden sonra alanı gizle
   }
   function renderWatchlistEmpty() {
     fileStats.textContent = "Henüz dosya yüklenmedi.";
-    clearBtn.classList.remove("show");
-    shareBtn.classList.remove("show");
+    actionButtons.style.display = "none";
+    importArea.classList.add("show"); // Veri yoksa yapıştırma alanını göster
   }
 
   // ---------- CSV Yükleme ----------
@@ -342,21 +384,48 @@
     });
   });
 
-  // ---------- Link Paylaş ----------
-  shareBtn.addEventListener("click", () => {
+  // ---------- Kodu Kopyala (WhatsApp için) ----------
+  shareCodeBtn.addEventListener("click", () => {
     if (allRows.length === 0) return;
-    const b64 = encodeData(allRows);
-    
-    // Sadece ihtiyacımız olan sütunları tutarak boyutu küçültelim (URL limitlerini aşmamak için)
-    // Not: Eğer URL çok uzun olursa (örneğin binlerce film), bu yöntem tarayıcı sınırlarına takılabilir.
-    const baseUrl = window.location.origin + window.location.pathname;
-    const shareUrl = `${baseUrl}#import=${b64}`;
-
-    navigator.clipboard.writeText(shareUrl).then(() => {
-      showToast("Link kopyalandı! Diğer cihazınızın tarayıcısına yapıştırın.");
+    const code = encodeData(allRows);
+    navigator.clipboard.writeText(code).then(() => {
+      showToast("Metin kodu kopyalandı! WhatsApp'tan gönderip diğer cihazda yapıştırın.");
     }).catch(err => {
-      prompt("Linki kopyalayın:", shareUrl);
+      prompt("Kopyalamak için bu kodu kullanın:", code);
     });
+  });
+
+  // ---------- Dosya İndir (.json) ----------
+  shareFileBtn.addEventListener("click", () => {
+    if (allRows.length === 0) return;
+    const data = JSON.stringify({ v: 1, rows: compactRows(allRows) });
+    const blob = new Blob([data], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "watchlist_backup.json";
+    a.click();
+    URL.revokeObjectURL(url);
+    showToast("Dosya indirildi. WhatsApp'tan dosya olarak gönderebilirsiniz.");
+  });
+
+  // ---------- Yapıştırılan Kodu Yükle ----------
+  doImportBtn.addEventListener("click", () => {
+    const code = importText.value.trim();
+    if (!code) return showToast("Lütfen kodu yapıştırın!");
+    
+    const decoded = decodeData(code);
+    if (decoded && Array.isArray(decoded) && decoded.length > 0) {
+      allRows = decoded;
+      saveWatchlist(allRows);
+      renderWatchlistLoaded(Date.now());
+      buildGenres(); buildTypes(); pruneSelections();
+      applyFilterUI(); syncSliders(); saveFilters();
+      importText.value = "";
+      showToast("Watchlist başarıyla yüklendi!");
+    } else {
+      showToast("Geçersiz kod! Lütfen kontrol edin.");
+    }
   });
 
   // ---------- Temizle ----------
@@ -583,14 +652,3 @@
       plotBox.textContent = "Detaylar alınamadı: " + err.message; plotBox.classList.remove("loading");
       posterBox.innerHTML = "Kapak<br>bulunamadı";
     }
-  }
-
-  function escapeHtml(s) {
-    return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-  }
-
-  init();
-})();
-</script>
-</body>
-</html>
