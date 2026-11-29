@@ -24,12 +24,11 @@
     border-radius: 14px; padding: 20px; margin-bottom: 18px;
   }
   label { display: block; font-size: .85rem; color: var(--muted); margin-bottom: 6px; }
-  input[type="file"], textarea {
+  input[type="file"] {
     width: 100%; padding: 12px; background: #10131a;
     border: 1px dashed var(--border); border-radius: 10px;
     color: var(--text); cursor: pointer; font-family: monospace; font-size: .8rem;
   }
-  textarea { border-style: solid; resize: vertical; min-height: 80px; }
   .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
   @media (max-width: 600px) { .grid { grid-template-columns: 1fr; } }
   .genres { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -71,7 +70,6 @@
   .stats-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 10px; flex-wrap: wrap; }
   .stats-row .stats { margin: 0; text-align: left; }
   
-  /* DÜZELTİLEN BUTON GRUPLARI */
   .btn-group { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
   .btn-action {
     flex: 1; min-width: 140px; background: #232833; border: 1px solid var(--border); color: var(--text);
@@ -83,9 +81,6 @@
   .btn-action.primary:hover { filter: brightness(1.1); }
   .btn-action.danger { border-color: #5a2a2a; color: #ff8a8a; flex: none; background: transparent;}
   .btn-action.danger:hover { background: rgba(255,138,138,.1); }
-
-  .import-area { display: none; margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--border); }
-  .import-area.show { display: block; }
 
   .toast {
     position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%) translateY(100px);
@@ -136,26 +131,19 @@
 <body>
 <div class="app">
   <h1>🎬 IMDb Watchlist Random Picker</h1>
-  <p class="sub">Watchlist CSV'ni yükle, filtrele, rastgele bir yapım seç.</p>
+  <p class="sub">Watchlist CSV'ni (veya yedek .json dosyanı) yükle, filtrele, rastgele bir yapım seç.</p>
 
   <div class="card">
-    <label>1. IMDb CSV dosyan</label>
-    <input type="file" id="fileInput" accept=".csv" />
+    <label>1. IMDb CSV veya Yedek (.json) Dosyan</label>
+    <input type="file" id="fileInput" accept=".csv, .json" />
     
     <div class="stats-row">
       <div class="stats" id="fileStats">Henüz dosya yüklenmedi.</div>
     </div>
     
-    <!-- Butonların olduğu alan -->
     <div class="btn-group" id="actionButtons" style="display:none;">
-      <button class="btn-action primary" id="shareCodeBtn">📋 Metin Kodu Kopyala</button>
+      <button class="btn-action primary" id="shareFileBtn">💾 Yedek Dosyası İndir</button>
       <button class="btn-action danger" id="clearBtn">Sil</button>
-    </div>
-
-    <div class="import-area" id="importArea">
-      <label>Kodu buraya yapıştırın:</label>
-      <textarea id="importText" placeholder="Kopyaladığınız metni buraya yapıştırın..."></textarea>
-      <button class="btn-action primary" id="doImportBtn" style="margin-top:8px; display:flex; width:100%;">Yapıştırılan Kodu Yükle</button>
     </div>
   </div>
 
@@ -219,11 +207,8 @@
   const fileInput   = document.getElementById("fileInput");
   const fileStats   = document.getElementById("fileStats");
   const clearBtn    = document.getElementById("clearBtn");
-  const shareCodeBtn= document.getElementById("shareCodeBtn");
+  const shareFileBtn= document.getElementById("shareFileBtn");
   const actionButtons = document.getElementById("actionButtons");
-  const importArea  = document.getElementById("importArea");
-  const importText  = document.getElementById("importText");
-  const doImportBtn = document.getElementById("doImportBtn");
   const genresEl    = document.getElementById("genres");
   const typesEl     = document.getElementById("types");
   
@@ -260,19 +245,6 @@
       "Title": c.t, "Year": c.y, "IMDb Rating": c.r,
       "Title Type": c.ty, "Genres": c.g, "Const": c.c, "URL": c.u
     }));
-  }
-  function encodeData(rows) {
-    try {
-      const json = JSON.stringify(compactRows(rows));
-      return btoa(encodeURIComponent(json)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-    } catch (e) { return ""; }
-  }
-  function decodeData(str) {
-    try {
-      str = str.replace(/-/g, '+').replace(/_/g, '/');
-      while (str.length % 4) str += '=';
-      return expandRows(JSON.parse(decodeURIComponent(atob(str))));
-    } catch (e) { return null; }
   }
 
   function saveWatchlist(rows) {
@@ -345,13 +317,11 @@
   function renderWatchlistLoaded(savedAt) {
     const when = savedAt ? new Date(savedAt).toLocaleString("tr-TR") : "";
     fileStats.textContent = `✔️ ${allRows.length} yapım kayıtlı.${when ? " (yüklenme: " + when + ")" : ""}`;
-    actionButtons.style.display = "flex"; // Butonları göster
-    importArea.classList.remove("show");
+    actionButtons.style.display = "flex"; 
   }
   function renderWatchlistEmpty() {
     fileStats.textContent = "Henüz dosya yüklenmedi.";
-    actionButtons.style.display = "none"; // Butonları gizle
-    importArea.classList.add("show");
+    actionButtons.style.display = "none"; 
   }
 
   function updateYearBounds() {
@@ -370,50 +340,60 @@
     minYearEl.value = minYear; maxYearEl.value = maxYear;
   }
 
+  // Dosya Yükleme (Hem CSV hem JSON destekler)
   fileInput.addEventListener("change", (e) => {
     const file = e.target.files[0];
     if (!file) return;
     fileStats.textContent = "Okunuyor...";
-    Papa.parse(file, {
-      header: true, skipEmptyLines: true,
-      complete: (results) => {
-        allRows = results.data.map((row) => {
-          const clean = {};
-          for (const k in row) clean[k.trim()] = row[k];
-          return clean;
-        }).filter((r) => r["Title"] && r["Title"].trim() !== "");
-        saveWatchlist(allRows);
-        renderWatchlistLoaded(Date.now());
-        updateYearBounds();
-        buildGenres(); buildTypes(); pruneSelections();
-        applyFilterUI(); syncRatingSliders(); syncYearSliders(); saveFilters();
-      },
-      error: (err) => { fileStats.textContent = "Hata: " + err.message; },
-    });
+
+    if (file.name.endsWith(".json")) {
+      const reader = new FileReader();
+      reader.onload = (ev) => {
+        try {
+          const parsed = JSON.parse(ev.target.result);
+          if (parsed && Array.isArray(parsed.rows)) {
+            allRows = expandRows(parsed.rows);
+            saveWatchlist(allRows);
+            renderWatchlistLoaded(Date.now());
+            updateYearBounds();
+            buildGenres(); buildTypes(); pruneSelections();
+            applyFilterUI(); syncRatingSliders(); syncYearSliders(); saveFilters();
+            showToast("Yedek dosyası başarıyla yüklendi!");
+          } else throw new Error("Geçersiz format");
+        } catch (err) {
+          fileStats.textContent = "Hata: Geçersiz yedek dosyası.";
+        }
+      };
+      reader.readAsText(file);
+    } else {
+      Papa.parse(file, {
+        header: true, skipEmptyLines: true,
+        complete: (results) => {
+          allRows = results.data.map((row) => {
+            const clean = {};
+            for (const k in row) clean[k.trim()] = row[k];
+            return clean;
+          }).filter((r) => r["Title"] && r["Title"].trim() !== "");
+          saveWatchlist(allRows);
+          renderWatchlistLoaded(Date.now());
+          updateYearBounds();
+          buildGenres(); buildTypes(); pruneSelections();
+          applyFilterUI(); syncRatingSliders(); syncYearSliders(); saveFilters();
+        },
+        error: (err) => { fileStats.textContent = "Hata: " + err.message; },
+      });
+    }
   });
 
-  shareCodeBtn.addEventListener("click", () => {
+  // Yedek Dosyası İndir
+  shareFileBtn.addEventListener("click", () => {
     if (allRows.length === 0) return;
-    const code = encodeData(allRows);
-    navigator.clipboard.writeText(code).then(() => {
-      showToast("Metin kodu kopyalandı! WhatsApp'tan gönderip diğer cihazda yapıştırın.");
-    }).catch(err => prompt("Kopyalamak için bu kodu kullanın:", code));
-  });
-
-  doImportBtn.addEventListener("click", () => {
-    const code = importText.value.trim();
-    if (!code) return showToast("Lütfen kodu yapıştırın!");
-    const decoded = decodeData(code);
-    if (decoded && Array.isArray(decoded) && decoded.length > 0) {
-      allRows = decoded;
-      saveWatchlist(allRows);
-      renderWatchlistLoaded(Date.now());
-      updateYearBounds();
-      buildGenres(); buildTypes(); pruneSelections();
-      applyFilterUI(); syncRatingSliders(); syncYearSliders(); saveFilters();
-      importText.value = "";
-      showToast("Watchlist başarıyla yüklendi!");
-    } else showToast("Geçersiz kod!");
+    const data = JSON.stringify({ v: 1, rows: compactRows(allRows) });
+    const blob = new Blob([data], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a"); a.href = url; a.download = "pick4me_yedek.json"; a.click();
+    URL.revokeObjectURL(url);
+    showToast("Dosya indirildi. WhatsApp'tan belge olarak gönderebilirsiniz.");
   });
 
   clearBtn.addEventListener("click", () => {
