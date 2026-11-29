@@ -652,3 +652,14 @@
       plotBox.textContent = "Detaylar alınamadı: " + err.message; plotBox.classList.remove("loading");
       posterBox.innerHTML = "Kapak<br>bulunamadı";
     }
+  }
+
+  function escapeHtml(s) {
+    return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  }
+
+  init();
+})();
+</script>
+</body>
+</html>
