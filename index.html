@@ -45,9 +45,7 @@
     color: var(--muted); cursor: pointer; font-size: .85rem; transition: .15s;
     display: flex; flex-direction: column; align-items: center; gap: 2px;
   }
-  .type-btn .type-count {
-    font-size: .7rem; color: var(--muted); font-weight: 400;
-  }
+  .type-btn .type-count { font-size: .7rem; color: var(--muted); font-weight: 400; }
   .type-btn.active { background: var(--accent2); color: #fff; border-color: var(--accent2); font-weight: 600; }
   .type-btn.active .type-count { color: rgba(255,255,255,.85); }
   .range-row { display: flex; align-items: center; gap: 12px; }
@@ -65,15 +63,27 @@
   button.go:hover { filter: brightness(1.1); }
   button.go:disabled { opacity: .4; cursor: not-allowed; }
   .stats { color: var(--muted); font-size: .85rem; margin-top: 10px; text-align: center; }
-  .stats-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 10px; }
+  .stats-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 10px; flex-wrap: wrap; }
   .stats-row .stats { margin: 0; text-align: left; }
-  .btn-clear {
-    background: transparent; border: 1px solid #5a2a2a; color: #ff8a8a;
+  .btn-group { display: flex; gap: 8px; }
+  .btn-clear, .btn-share {
+    background: transparent; border: 1px solid var(--border); color: var(--text);
     padding: 8px 14px; border-radius: 8px; font-size: .8rem;
-    cursor: pointer; transition: .15s; display: none;
+    cursor: pointer; transition: .15s; display: none; align-items: center; gap: 6px;
   }
+  .btn-clear { border-color: #5a2a2a; color: #ff8a8a; }
   .btn-clear:hover { background: rgba(255,138,138,.1); }
-  .btn-clear.show { display: inline-block; }
+  .btn-share { border-color: var(--accent2); color: var(--accent2); }
+  .btn-share:hover { background: rgba(79,140,255,.1); }
+  .btn-clear.show, .btn-share.show { display: inline-flex; }
+
+  .toast {
+    position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%) translateY(100px);
+    background: #232833; color: #fff; padding: 12px 24px; border-radius: 10px;
+    border: 1px solid var(--accent2); font-size: .9rem; opacity: 0; transition: .3s;
+    z-index: 1000; pointer-events: none;
+  }
+  .toast.show { transform: translateX(-50%) translateY(0); opacity: 1; }
 
   .result {
     background: linear-gradient(135deg, #1c2029, #161922);
@@ -123,7 +133,10 @@
     <input type="file" id="fileInput" accept=".csv" />
     <div class="stats-row">
       <div class="stats" id="fileStats">Henüz dosya yüklenmedi.</div>
-      <button class="btn-clear" id="clearBtn">Watchlist'i temizle</button>
+      <div class="btn-group">
+        <button class="btn-share" id="shareBtn">🔗 Cihazlar arası aktar (Link Kopyala)</button>
+        <button class="btn-clear" id="clearBtn">Temizle</button>
+      </div>
     </div>
   </div>
 
@@ -157,6 +170,8 @@
   <div class="result" id="result"></div>
 </div>
 
+<div class="toast" id="toast">Link panoya kopyalandı!</div>
+
 <script>
 (function () {
   const OMDb_KEY = "2e0bedea";
@@ -167,12 +182,13 @@
   let allRows = [];
   let selectedGenres = new Set();
   let selectedTypes  = new Set();
-  let availableGenres = [];   // CSV'den gelen tüm türler
-  let availableTypes  = [];   // CSV'den gelen tüm yapım tipleri
+  let availableGenres = [];
+  let availableTypes  = [];
 
   const fileInput   = document.getElementById("fileInput");
   const fileStats   = document.getElementById("fileStats");
   const clearBtn    = document.getElementById("clearBtn");
+  const shareBtn    = document.getElementById("shareBtn");
   const genresEl    = document.getElementById("genres");
   const typesEl     = document.getElementById("types");
   const minRatingEl = document.getElementById("minRating");
@@ -183,6 +199,29 @@
   const matchStats  = document.getElementById("matchStats");
   const emptyNote   = document.getElementById("emptyNote");
   const resultEl    = document.getElementById("result");
+  const toastEl     = document.getElementById("toast");
+
+  function showToast(msg) {
+    toastEl.textContent = msg;
+    toastEl.classList.add("show");
+    setTimeout(() => toastEl.classList.remove("show"), 3000);
+  }
+
+  // ---------- Base64 (URL Safe) & UTF-8 Çevirici ----------
+  // Standart btoa() türkçe karakterleri bozar, bu yüzden encodeURIComponent kullanıyoruz.
+  function encodeData(obj) {
+    try {
+      const json = JSON.stringify(obj);
+      return btoa(encodeURIComponent(json)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    } catch (e) { return ""; }
+  }
+  function decodeData(str) {
+    try {
+      str = str.replace(/-/g, '+').replace(/_/g, '/');
+      while (str.length % 4) str += '=';
+      return JSON.parse(decodeURIComponent(atob(str)));
+    } catch (e) { return null; }
+  }
 
   // ---------- localStorage ----------
   function saveWatchlist(rows) {
@@ -215,7 +254,6 @@
   function saveDetailsCache(cache) {
     try { localStorage.setItem(LS_DETAILS, JSON.stringify(cache)); }
     catch (e) {
-      console.warn("Detay önbelleği kaydedilemedi, kırpılıyor:", e);
       const keys = Object.keys(cache);
       if (keys.length > 50) {
         const trimmed = {};
@@ -228,13 +266,34 @@
 
   // ---------- Başlangıç ----------
   function init() {
-    const saved = loadWatchlist();
+    let saved = null;
+
+    // 1. URL'de veri var mı kontrol et (#import=...)
+    const hash = window.location.hash;
+    if (hash && hash.startsWith("#import=")) {
+      const b64 = hash.replace("#import=", "");
+      const decoded = decodeData(b64);
+      if (decoded && Array.isArray(decoded) && decoded.length > 0) {
+        // URL'den gelen veriyi localStorage'a kaydet
+        saved = { savedAt: Date.now(), rows: decoded };
+        saveWatchlist(decoded);
+        showToast("Watchlist linkten başarıyla yüklendi!");
+        
+        // URL'yi temizle (adres çubuğunda devasa link kalmasın)
+        history.replaceState(null, "", window.location.pathname + window.location.search);
+      }
+    }
+
+    // 2. URL'den gelmediyse localStorage'dan yükle
+    if (!saved) saved = loadWatchlist();
+
     if (saved) {
       allRows = saved.rows;
       renderWatchlistLoaded(saved.savedAt);
     } else {
       renderWatchlistEmpty();
     }
+
     buildGenres();
     buildTypes();
 
@@ -253,13 +312,15 @@
     const when = savedAt ? new Date(savedAt).toLocaleString("tr-TR") : "";
     fileStats.textContent = `✔️ ${allRows.length} yapım kayıtlı.${when ? " (yüklenme: " + when + ")" : ""}`;
     clearBtn.classList.add("show");
+    shareBtn.classList.add("show");
   }
   function renderWatchlistEmpty() {
     fileStats.textContent = "Henüz dosya yüklenmedi.";
     clearBtn.classList.remove("show");
+    shareBtn.classList.remove("show");
   }
 
-  // ---------- CSV ----------
+  // ---------- CSV Yükleme ----------
   fileInput.addEventListener("change", (e) => {
     const file = e.target.files[0];
     if (!file) return;
@@ -281,6 +342,24 @@
     });
   });
 
+  // ---------- Link Paylaş ----------
+  shareBtn.addEventListener("click", () => {
+    if (allRows.length === 0) return;
+    const b64 = encodeData(allRows);
+    
+    // Sadece ihtiyacımız olan sütunları tutarak boyutu küçültelim (URL limitlerini aşmamak için)
+    // Not: Eğer URL çok uzun olursa (örneğin binlerce film), bu yöntem tarayıcı sınırlarına takılabilir.
+    const baseUrl = window.location.origin + window.location.pathname;
+    const shareUrl = `${baseUrl}#import=${b64}`;
+
+    navigator.clipboard.writeText(shareUrl).then(() => {
+      showToast("Link kopyalandı! Diğer cihazınızın tarayıcısına yapıştırın.");
+    }).catch(err => {
+      prompt("Linki kopyalayın:", shareUrl);
+    });
+  });
+
+  // ---------- Temizle ----------
   clearBtn.addEventListener("click", () => {
     if (!confirm("Kayıtlı watchlist silinsin mi?")) return;
     localStorage.removeItem(LS_WATCHLIST);
@@ -292,7 +371,7 @@
     saveFilters(); resultEl.classList.remove("show"); resultEl.innerHTML = "";
   });
 
-  // ---------- Türleri oluştur ----------
+  // ---------- Tür / Tip ----------
   function buildGenres() {
     const set = new Set();
     allRows.forEach((r) => {
@@ -312,16 +391,12 @@
     });
   }
 
-  // ---------- Yapım tiplerini CSV'den oluştur ----------
-  // Her tipin yanında, DİĞER filtreler (tür + puan) uygulanmış haliyle
-  // o tipe ait kaç yapım kaldığını gösterir.
   function buildTypes() {
     const set = new Set();
     allRows.forEach((r) => {
       const t = (r["Title Type"] || "").trim();
       if (t) set.add(t);
     });
-    // Bilinen tipleri önce göster, bilinmeyenleri alfabetik sona ekle
     const KNOWN_ORDER = ["Movie", "TV Series", "TV Mini Series", "TV Movie", "Short"];
     availableTypes = [...set].sort((a, b) => {
       const ia = KNOWN_ORDER.indexOf(a);
@@ -340,7 +415,6 @@
 
       const label = document.createElement("span");
       label.textContent = t;
-
       const count = document.createElement("span");
       count.className = "type-count";
       count.dataset.countFor = t;
@@ -357,7 +431,6 @@
     });
   }
 
-  // Artık mevcut olmayan tür/tip seçimlerini temizle
   function pruneSelections() {
     const genreSet = new Set(availableGenres);
     [...selectedGenres].forEach(g => { if (!genreSet.has(g)) selectedGenres.delete(g); });
@@ -382,7 +455,6 @@
   maxRatingEl.addEventListener("input", () => { syncSliders(); saveFilters(); });
 
   // ---------- Filtreleme ----------
-  // parametre: ignoreType → tip filtresini yok say (tip başına sayım için)
   function getFiltered(ignoreType = false) {
     const lo = parseFloat(minRatingEl.value), hi = parseFloat(maxRatingEl.value);
     return allRows.filter((r) => {
@@ -400,13 +472,11 @@
     });
   }
 
-  // Her tip butonunun altındaki sayacı güncelle
   function updateTypeCounts() {
     if (allRows.length === 0) {
       typesEl.querySelectorAll(".type-count").forEach(el => { el.textContent = ""; });
       return;
     }
-    // Tür + puan filtreleri uygulanmış, tip filtresi YOK sayılmış küme
     const baseRows = getFiltered(true);
     const counts = {};
     baseRows.forEach((r) => {
@@ -421,11 +491,8 @@
 
   function updateMatchStats() {
     if (allRows.length === 0) {
-      matchStats.textContent = "";
-      pickBtn.disabled = true;
-      emptyNote.style.display = "none";
-      updateTypeCounts();
-      return;
+      matchStats.textContent = ""; pickBtn.disabled = true;
+      emptyNote.style.display = "none"; updateTypeCounts(); return;
     }
     const filtered = getFiltered();
     matchStats.textContent = `${filtered.length} yapım eşleşiyor.`;
@@ -434,7 +501,7 @@
     updateTypeCounts();
   }
 
-  // ---------- Rastgele seç ----------
+  // ---------- Rastgele Seç ----------
   pickBtn.addEventListener("click", async () => {
     const filtered = getFiltered();
     if (filtered.length === 0) return;
@@ -442,35 +509,29 @@
     await renderResult(pick);
   });
 
-  // ---------- Detayları getir (önbellekli) ----------
+  // ---------- Detaylar ----------
   async function fetchDetails(imdbId) {
     if (detailsCache[imdbId]) return detailsCache[imdbId];
-
     const res = await fetch(`https://www.omdbapi.com/?apikey=${OMDb_KEY}&i=${imdbId}&plot=full`);
     const data = await res.json();
     if (data.Response === "False") throw new Error(data.Error || "OMDb hatası");
 
     const poster = (data.Poster && data.Poster !== "N/A") ? data.Poster : "";
     const plotEn = (data.Plot && data.Plot !== "N/A") ? data.Plot : "";
-
     let plotTr = plotEn;
     if (plotEn) {
       try {
-        const tr = await fetch(
-          `https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=tr&dt=t&q=${encodeURIComponent(plotEn)}`
-        );
+        const tr = await fetch(`https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=tr&dt=t&q=${encodeURIComponent(plotEn)}`);
         const trData = await tr.json();
         plotTr = trData[0].map(seg => seg[0]).join("") || plotEn;
       } catch {}
     }
-
     const entry = { poster, plot: plotTr };
     detailsCache[imdbId] = entry;
     saveDetailsCache(detailsCache);
     return entry;
   }
 
-  // ---------- Sonuç kartı ----------
   async function renderResult(r) {
     const title  = r["Title"] || "Bilinmeyen";
     const year   = r["Year"] || "";
@@ -504,31 +565,22 @@
     const plotBox   = document.getElementById("plotBox");
 
     if (!imdbId) {
-      plotBox.textContent = "IMDb ID bulunamadı.";
-      plotBox.classList.remove("loading");
-      posterBox.innerHTML = "Kapak<br>bulunamadı";
-      return;
+      plotBox.textContent = "IMDb ID bulunamadı."; plotBox.classList.remove("loading");
+      posterBox.innerHTML = "Kapak<br>bulunamadı"; return;
     }
 
     try {
       const { poster, plot } = await fetchDetails(imdbId);
-
       if (poster) {
         const img = document.createElement("img");
-        img.src = poster;
-        img.className = "poster";
-        img.alt = title;
+        img.src = poster; img.className = "poster"; img.alt = title;
         img.onerror = () => { posterBox.innerHTML = "Kapak<br>bulunamadı"; };
         posterBox.replaceWith(img);
-      } else {
-        posterBox.innerHTML = "Kapak<br>bulunamadı";
-      }
-
+      } else { posterBox.innerHTML = "Kapak<br>bulunamadı"; }
       plotBox.textContent = plot || "Konu bilgisi bulunamadı.";
       plotBox.classList.remove("loading");
     } catch (err) {
-      plotBox.textContent = "Detaylar alınamadı: " + err.message;
-      plotBox.classList.remove("loading");
+      plotBox.textContent = "Detaylar alınamadı: " + err.message; plotBox.classList.remove("loading");
       posterBox.innerHTML = "Kapak<br>bulunamadı";
     }
   }
