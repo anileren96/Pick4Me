@@ -50,7 +50,6 @@
   .type-btn.active { background: var(--accent2); color: #fff; border-color: var(--accent2); font-weight: 600; }
   .type-btn.active .type-count { color: rgba(255,255,255,.85); }
   
-  /* Yıl ve Puan Aralıkları İçin Ortak Stil */
   .range-group { margin-bottom: 16px; }
   .range-group:last-child { margin-bottom: 0; }
   .range-row { display: flex; align-items: center; gap: 12px; }
@@ -148,14 +147,13 @@
     </div>
     
     <div class="btn-group" id="actionButtons" style="display:none;">
-      <button class="btn-action primary" id="shareCodeBtn">📋 Kodu Kopyala</button>
-      <button class="btn-action" id="shareFileBtn">💾 Dosya İndir (.json)</button>
+      <button class="btn-action primary" id="shareCodeBtn">📋 Metin Kodu Kopyala</button>
       <button class="btn-action danger" id="clearBtn">Sil</button>
     </div>
 
     <div class="import-area" id="importArea">
       <label>Kodu buraya yapıştırın:</label>
-      <textarea id="importText" placeholder="Kopyaladığınız uzun kodu buraya yapıştırın..."></textarea>
+      <textarea id="importText" placeholder="Kopyaladığınız metni buraya yapıştırın..."></textarea>
       <button class="btn-action primary" id="doImportBtn" style="margin-top:8px; display:flex; width:100%;">Yapıştırılan Kodu Yükle</button>
     </div>
   </div>
@@ -172,7 +170,6 @@
       </div>
     </div>
 
-    <!-- Puan Aralığı -->
     <div class="range-group">
       <label>IMDb puan aralığı</label>
       <div class="range-row">
@@ -183,7 +180,6 @@
       </div>
     </div>
 
-    <!-- Yıl Aralığı (YENİ) -->
     <div class="range-group">
       <label>Çıkış yılı aralığı</label>
       <div class="range-row">
@@ -223,7 +219,6 @@
   const fileStats   = document.getElementById("fileStats");
   const clearBtn    = document.getElementById("clearBtn");
   const shareCodeBtn= document.getElementById("shareCodeBtn");
-  const shareFileBtn= document.getElementById("shareFileBtn");
   const actionButtons = document.getElementById("actionButtons");
   const importArea  = document.getElementById("importArea");
   const importText  = document.getElementById("importText");
@@ -253,7 +248,6 @@
     setTimeout(() => toastEl.classList.remove("show"), 3000);
   }
 
-  // ---------- Veri Sıkıştırma ----------
   function compactRows(rows) {
     return rows.map(r => ({
       t: r["Title"] || "", y: r["Year"] || "", r: r["IMDb Rating"] || "",
@@ -280,7 +274,6 @@
     } catch (e) { return null; }
   }
 
-  // ---------- localStorage ----------
   function saveWatchlist(rows) {
     try { localStorage.setItem(LS_WATCHLIST, JSON.stringify({ savedAt: Date.now(), rows })); }
     catch (e) { console.warn("Watchlist kaydedilemedi:", e); }
@@ -304,7 +297,6 @@
     try { return JSON.parse(localStorage.getItem(LS_FILTERS)); } catch { return null; }
   }
 
-  // ---------- Detay Önbelleği ----------
   function loadDetailsCache() {
     try { return JSON.parse(localStorage.getItem(LS_DETAILS)) || {}; }
     catch { return {}; }
@@ -322,28 +314,12 @@
   }
   let detailsCache = loadDetailsCache();
 
-  // ---------- Başlangıç ----------
   function init() {
-    let saved = null;
-
-    const hash = window.location.hash;
-    if (hash && hash.startsWith("#import=")) {
-      const b64 = hash.replace("#import=", "");
-      const decoded = decodeData(b64);
-      if (decoded && Array.isArray(decoded) && decoded.length > 0) {
-        saved = { savedAt: Date.now(), rows: decoded };
-        saveWatchlist(decoded);
-        showToast("Watchlist linkten başarıyla yüklendi!");
-        history.replaceState(null, "", window.location.pathname + window.location.search);
-      }
-    }
-
-    if (!saved) saved = loadWatchlist();
-
+    const saved = loadWatchlist();
     if (saved) {
       allRows = saved.rows;
       renderWatchlistLoaded(saved.savedAt);
-      updateYearBounds(); // Yıl slider'larını CSV'ye göre ayarla
+      updateYearBounds();
     } else {
       renderWatchlistEmpty();
     }
@@ -351,7 +327,6 @@
     buildGenres();
     buildTypes();
 
-    // Kaydedilmiş filtreleri yükle
     const f = loadFilters();
     if (f) {
       if (Array.isArray(f.genres)) f.genres.forEach(g => selectedGenres.add(g));
@@ -378,32 +353,22 @@
     importArea.classList.add("show");
   }
 
-  // CSV'deki en eski ve en yeni yılı bulup slider min/max değerlerini güncelle
   function updateYearBounds() {
     let minYear = 2100, maxYear = 1800;
     allRows.forEach(r => {
-      const yStr = r["Year"] || "";
-      const match = yStr.match(/\d{4}/); // "2019" veya "2019-2020" gibi durumlar için ilk yılı al
+      const match = (r["Year"] || "").match(/\d{4}/);
       if (match) {
         const y = parseInt(match[0], 10);
         if (y < minYear) minYear = y;
         if (y > maxYear) maxYear = y;
       }
     });
-    
     if (minYear > maxYear) { minYear = 1900; maxYear = new Date().getFullYear(); }
-    
-    minYearEl.min = minYear;
-    maxYearEl.min = minYear;
-    minYearEl.max = maxYear;
-    maxYearEl.max = maxYear;
-    
-    // Eğer önceden seçilmiş bir yıl yoksa, sınırları tüm aralık olarak ayarla
-    minYearEl.value = minYear;
-    maxYearEl.value = maxYear;
+    minYearEl.min = minYear; maxYearEl.min = minYear;
+    minYearEl.max = maxYear; maxYearEl.max = maxYear;
+    minYearEl.value = minYear; maxYearEl.value = maxYear;
   }
 
-  // ---------- CSV Yükleme ----------
   fileInput.addEventListener("change", (e) => {
     const file = e.target.files[0];
     if (!file) return;
@@ -418,7 +383,7 @@
         }).filter((r) => r["Title"] && r["Title"].trim() !== "");
         saveWatchlist(allRows);
         renderWatchlistLoaded(Date.now());
-        updateYearBounds(); // Yıl sınırlarını CSV'ye göre güncelle
+        updateYearBounds();
         buildGenres(); buildTypes(); pruneSelections();
         applyFilterUI(); syncRatingSliders(); syncYearSliders(); saveFilters();
       },
@@ -426,23 +391,12 @@
     });
   });
 
-  // ---------- Butonlar ----------
   shareCodeBtn.addEventListener("click", () => {
     if (allRows.length === 0) return;
     const code = encodeData(allRows);
     navigator.clipboard.writeText(code).then(() => {
       showToast("Metin kodu kopyalandı! WhatsApp'tan gönderip diğer cihazda yapıştırın.");
     }).catch(err => prompt("Kopyalamak için bu kodu kullanın:", code));
-  });
-
-  shareFileBtn.addEventListener("click", () => {
-    if (allRows.length === 0) return;
-    const data = JSON.stringify({ v: 1, rows: compactRows(allRows) });
-    const blob = new Blob([data], { type: "application/json" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a"); a.href = url; a.download = "watchlist_backup.json"; a.click();
-    URL.revokeObjectURL(url);
-    showToast("Dosya indirildi.");
   });
 
   doImportBtn.addEventListener("click", () => {
@@ -472,7 +426,6 @@
     saveFilters(); resultEl.classList.remove("show"); resultEl.innerHTML = "";
   });
 
-  // ---------- Tür / Tip ----------
   function buildGenres() {
     const set = new Set();
     allRows.forEach((r) => {
@@ -530,7 +483,6 @@
     typesEl.querySelectorAll(".type-btn").forEach(btn => btn.classList.toggle("active", selectedTypes.has(btn.dataset.type)));
   }
 
-  // ---------- Sliderlar ----------
   function syncRatingSliders() {
     let lo = parseFloat(minRatingEl.value), hi = parseFloat(maxRatingEl.value);
     if (lo > hi) { maxRatingEl.value = lo; hi = lo; }
@@ -551,7 +503,6 @@
   minYearEl.addEventListener("input", () => { syncYearSliders(); saveFilters(); });
   maxYearEl.addEventListener("input", () => { syncYearSliders(); saveFilters(); });
 
-  // ---------- Filtreleme ----------
   function getFiltered(ignoreType = false) {
     const loR = parseFloat(minRatingEl.value), hiR = parseFloat(maxRatingEl.value);
     const loY = parseInt(minYearEl.value), hiY = parseInt(maxYearEl.value);
@@ -565,18 +516,14 @@
         if (!selectedTypes.has((r["Title Type"] || "").trim())) return false;
       }
       
-      // Yıl Filtresi
-      const yStr = r["Year"] || "";
-      const match = yStr.match(/\d{4}/);
+      const match = (r["Year"] || "").match(/\d{4}/);
       if (match) {
         const y = parseInt(match[0], 10);
         if (y < loY || y > hiY) return false;
       } else {
-        // Yılı olmayanları, sadece tüm yıllar seçiliyse dahil et
         if (loY > parseInt(minYearEl.min) || hiY < parseInt(maxYearEl.max)) return false;
       }
 
-      // Puan Filtresi
       const rating = parseFloat(r["IMDb Rating"]);
       if (!isNaN(rating)) { if (rating < loR || rating > hiR) return false; }
       else { if (!(loR <= 0 && hiR >= 10)) return false; }
@@ -614,7 +561,6 @@
     updateTypeCounts();
   }
 
-  // ---------- Rastgele Seç ----------
   pickBtn.addEventListener("click", async () => {
     const filtered = getFiltered();
     if (filtered.length === 0) return;
@@ -622,7 +568,6 @@
     await renderResult(pick);
   });
 
-  // ---------- Detaylar ----------
   async function fetchDetails(imdbId) {
     if (detailsCache[imdbId]) return detailsCache[imdbId];
     const res = await fetch(`https://www.omdbapi.com/?apikey=${OMDb_KEY}&i=${imdbId}&plot=full`);
