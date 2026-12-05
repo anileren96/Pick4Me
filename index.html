@@ -31,7 +31,6 @@
     color: var(--text); cursor: pointer; font-family: monospace; font-size: .75rem;
   }
   
-  /* Mobilde tek sütun, geniş ekranda iki sütun */
   .grid { display: grid; grid-template-columns: 1fr; gap: 16px; }
   @media (min-width: 601px) { .grid { grid-template-columns: 1fr 1fr; } }
   
@@ -60,29 +59,13 @@
   .range-group { margin-bottom: 16px; }
   .range-group:last-child { margin-bottom: 0; }
   
-  /* Slider ve kutuların mobil uyumlu hali */
-  .range-row { 
-    display: flex; 
-    align-items: center; 
-    justify-content: space-between; 
-    gap: 8px; 
-    width: 100%;
-  }
-  .range-row input[type="range"] { 
-    flex: 1; 
-    accent-color: var(--accent);
-    min-width: 0; /* Taşmayı önler */
-  }
+  .range-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; }
+  .range-row input[type="range"] { flex: 1; accent-color: var(--accent); min-width: 0; }
   .range-val {
-    width: 50px; /* Sabit genişlik taşmayı kesin önler */
-    text-align: center; 
-    background: #10131a;
-    border: 1px solid var(--border); 
-    border-radius: 8px;
-    padding: 6px 2px; 
-    font-variant-numeric: tabular-nums; 
-    font-size: .8rem;
-    flex-shrink: 0; /* Küçülmesini engelle */
+    width: 50px; text-align: center; background: #10131a;
+    border: 1px solid var(--border); border-radius: 8px;
+    padding: 6px 2px; font-variant-numeric: tabular-nums; font-size: .8rem;
+    flex-shrink: 0;
   }
 
   button.go {
@@ -150,12 +133,31 @@
     background: #232833; color: var(--muted); border: 1px solid var(--border);
   }
   .badge.rating { background: rgba(245,197,24,.15); color: var(--accent); border-color: rgba(245,197,24,.3); }
+  
   .plot {
     font-size: .85rem; line-height: 1.5; color: #c5c9d4;
     margin: 12px 0; padding: 12px; background: #10131a;
     border-radius: 10px; border-left: 3px solid var(--accent);
   }
   .plot.loading { color: var(--muted); font-style: italic; }
+  
+  /* Platformlar için yeni stiller */
+  .providers-box {
+    margin: 12px 0;
+    padding: 12px;
+    background: #10131a;
+    border-radius: 10px;
+    border: 1px solid var(--border);
+  }
+  .providers-box h4 { margin: 0 0 8px 0; font-size: 0.8rem; color: var(--muted); font-weight: normal; }
+  .providers-list { display: flex; flex-wrap: wrap; gap: 8px; }
+  .provider-item {
+    display: flex; align-items: center; gap: 6px;
+    background: #232833; padding: 4px 10px; border-radius: 8px;
+    font-size: 0.75rem; color: var(--text); border: 1px solid var(--border);
+  }
+  .provider-item img { height: 16px; border-radius: 4px; }
+  
   .info a { color: var(--accent2); text-decoration: none; font-size: .85rem; display: inline-block; margin-top: 4px;}
   .empty-note { color: #ff8a8a; font-size: .85rem; margin-top: 8px; display: none; }
 </style>
@@ -226,6 +228,9 @@
 <script>
 (function () {
   const OMDb_KEY = "2e0bedea";
+  // TMDB API Anahtarı (Bearer Token)
+  const TMDB_TOKEN = "eyJhbGciOiJIUzI1NiJ9.eyJhdWQiOiJhY2Y3NGI0M2I0MTQ2OWRkODczY2MyYTg3NzA5YTY0OCIsIm5iZiI6MTc5NjQ2OTE2MS4xLCJzdWIiOiI2YjEzZjFhOTJhZTliNzVhN2FkZTBlMzgiLCJzY29wZXMiOlsiYXBpX3JlYWQiXSwidmVyc2lvbiI6MX0.tg8TY5dETu5Cj7yQX--yjBNfcB-oJVwWsltO66WxyAk";
+
   const LS_WATCHLIST = "imdb_rp_watchlist_v1";
   const LS_FILTERS   = "imdb_rp_filters_v1";
   const LS_DETAILS   = "imdb_rp_details_v2";
@@ -302,6 +307,7 @@
     try { return JSON.parse(localStorage.getItem(LS_FILTERS)); } catch { return null; }
   }
 
+  // Detaylar ve Platform Bilgisi Önbelleği
   function loadDetailsCache() {
     try { return JSON.parse(localStorage.getItem(LS_DETAILS)) || {}; }
     catch { return {}; }
@@ -579,8 +585,12 @@
     await renderResult(pick);
   });
 
+  // ---- Veri Çekme Fonksiyonları ----
+
   async function fetchDetails(imdbId) {
     if (detailsCache[imdbId]) return detailsCache[imdbId];
+    
+    // 1. OMDb'den Konu ve Afiş Al
     const res = await fetch(`https://www.omdbapi.com/?apikey=${OMDb_KEY}&i=${imdbId}&plot=full`);
     const data = await res.json();
     if (data.Response === "False") throw new Error(data.Error || "OMDb hatası");
@@ -595,7 +605,51 @@
         plotTr = trData[0].map(seg => seg[0]).join("") || plotEn;
       } catch {}
     }
-    const entry = { poster, plot: plotTr };
+
+    // 2. TMDB'den Platform Bilgisi Al
+    let providers = [];
+    try {
+      // IMDb ID ile TMDB ID'sini bul
+      const findRes = await fetch(`https://api.themoviedb.org/3/find/${imdbId}?external_source=imdb_id&language=tr-TR`, {
+        headers: {
+          accept: 'application/json',
+          Authorization: `Bearer ${TMDB_TOKEN}`
+        }
+      });
+      const findData = await findRes.json();
+      
+      // Film mi Dizi mi kontrol et
+      let tmdbId = null;
+      let mediaType = null;
+      
+      if (findData.movie_results && findData.movie_results.length > 0) {
+        tmdbId = findData.movie_results[0].id;
+        mediaType = 'movie';
+      } else if (findData.tv_results && findData.tv_results.length > 0) {
+        tmdbId = findData.tv_results[0].id;
+        mediaType = 'tv';
+      }
+
+      if (tmdbId && mediaType) {
+        // Watch Providers API'sine istek at (TR için)
+        const provRes = await fetch(`https://api.themoviedb.org/3/${mediaType}/${tmdbId}/watch/providers`, {
+          headers: {
+            accept: 'application/json',
+            Authorization: `Bearer ${TMDB_TOKEN}`
+          }
+        });
+        const provData = await provRes.json();
+        
+        // Türkiye (TR) verisi varsa al
+        if (provData.results && provData.results.TR && provData.results.TR.flatrate) {
+          providers = provData.results.TR.flatrate; // flatrate = abonelik gerektiren platformlar
+        }
+      }
+    } catch (err) {
+      console.warn("Platform bilgisi alınamadı:", err);
+    }
+
+    const entry = { poster, plot: plotTr, providers };
     detailsCache[imdbId] = entry;
     saveDetailsCache(detailsCache);
     return entry;
@@ -616,7 +670,11 @@
         <div class="info">
           <h2>${escapeHtml(title)}</h2>
           <div class="badges" id="badges"></div>
-          <div class="plot loading" id="plotBox">Konu yükleniyor…</div>
+          <div class="providers-box" id="providersBox" style="display:none;">
+            <h4>Nerede İzlenir? (Türkiye)</h4>
+            <div class="providers-list" id="providersList"></div>
+          </div>
+          <div class="plot loading" id="plotBox">Konu ve platformlar yükleniyor…</div>
           ${url ? `<a href="${url}" target="_blank" rel="noopener">IMDb sayfasında aç ↗</a>` : ""}
         </div>
       </div>
@@ -632,6 +690,8 @@
 
     const posterBox = document.getElementById("posterBox");
     const plotBox   = document.getElementById("plotBox");
+    const providersBox = document.getElementById("providersBox");
+    const providersList = document.getElementById("providersList");
 
     if (!imdbId) {
       plotBox.textContent = "IMDb ID bulunamadı."; plotBox.classList.remove("loading");
@@ -639,15 +699,39 @@
     }
 
     try {
-      const { poster, plot } = await fetchDetails(imdbId);
+      const { poster, plot, providers } = await fetchDetails(imdbId);
+      
       if (poster) {
         const img = document.createElement("img");
         img.src = poster; img.className = "poster"; img.alt = title;
         img.onerror = () => { posterBox.innerHTML = "Kapak<br>bulunamadı"; };
         posterBox.replaceWith(img);
       } else { posterBox.innerHTML = "Kapak<br>bulunamadı"; }
+      
       plotBox.textContent = plot || "Konu bilgisi bulunamadı.";
       plotBox.classList.remove("loading");
+
+      // Platformları ekrana bas
+      if (providers && providers.length > 0) {
+        providersBox.style.display = "block";
+        providersList.innerHTML = "";
+        providers.forEach(p => {
+          const item = document.createElement("div");
+          item.className = "provider-item";
+          
+          // Logo varsa ekle
+          let logoHtml = "";
+          if (p.logo_path) {
+            logoHtml = `<img src="https://image.tmdb.org/t/p/w92${p.logo_path}" alt="${p.provider_name}">`;
+          }
+          
+          item.innerHTML = `${logoHtml} <span>${p.provider_name}</span>`;
+          providersList.appendChild(item);
+        });
+      } else {
+        providersBox.style.display = "none";
+      }
+
     } catch (err) {
       plotBox.textContent = "Detaylar alınamadı: " + err.message; plotBox.classList.remove("loading");
       posterBox.innerHTML = "Kapak<br>bulunamadı";
