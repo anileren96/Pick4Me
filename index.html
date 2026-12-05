@@ -9,6 +9,7 @@
   :root {
     --bg: #0f1115; --card: #181b22; --border: #2a2f3a;
     --text: #e6e8ee; --muted: #9aa3b2; --accent: #f5c518; --accent2: #4f8cff;
+    --danger: #ff8a8a;
   }
   * { box-sizing: border-box; }
   body {
@@ -88,7 +89,7 @@
   .btn-action:hover { background: #2d333f; }
   .btn-action.primary { background: var(--accent2); color: #fff; border-color: var(--accent2); font-weight: 600;}
   .btn-action.primary:hover { filter: brightness(1.1); }
-  .btn-action.danger { border-color: #5a2a2a; color: #ff8a8a; flex: none; background: transparent;}
+  .btn-action.danger { border-color: #5a2a2a; color: var(--danger); flex: none; background: transparent;}
   .btn-action.danger:hover { background: rgba(255,138,138,.1); }
 
   .toast {
@@ -141,13 +142,9 @@
   }
   .plot.loading { color: var(--muted); font-style: italic; }
   
-  /* Platformlar için yeni stiller */
   .providers-box {
-    margin: 12px 0;
-    padding: 12px;
-    background: #10131a;
-    border-radius: 10px;
-    border: 1px solid var(--border);
+    margin: 12px 0; padding: 12px; background: #10131a;
+    border-radius: 10px; border: 1px solid var(--border);
   }
   .providers-box h4 { margin: 0 0 8px 0; font-size: 0.8rem; color: var(--muted); font-weight: normal; }
   .providers-list { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -158,8 +155,20 @@
   }
   .provider-item img { height: 16px; border-radius: 4px; }
   
+  .action-bar {
+    display: flex; gap: 8px; margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--border);
+  }
+  .btn-watched {
+    flex: 1; padding: 12px; background: #2d333f; color: #fff; border: 1px solid var(--border);
+    border-radius: 10px; font-size: .9rem; font-weight: 600; cursor: pointer; transition: .15s;
+    display: flex; align-items: center; justify-content: center; gap: 6px;
+  }
+  .btn-watched:hover { background: #3a404e; }
+  .btn-watched:disabled { opacity: .5; cursor: not-allowed; }
+  .btn-watched.marked { background: rgba(138, 255, 138, 0.1); border-color: #4caf50; color: #4caf50; }
+
   .info a { color: var(--accent2); text-decoration: none; font-size: .85rem; display: inline-block; margin-top: 4px;}
-  .empty-note { color: #ff8a8a; font-size: .85rem; margin-top: 8px; display: none; }
+  .empty-note { color: var(--danger); font-size: .85rem; margin-top: 8px; display: none; }
 </style>
 </head>
 <body>
@@ -177,7 +186,7 @@
     
     <div class="btn-group" id="actionButtons" style="display:none;">
       <button class="btn-action primary" id="shareFileBtn">💾 Yedek Dosyası İndir</button>
-      <button class="btn-action danger" id="clearBtn">Sil</button>
+      <button class="btn-action danger" id="clearBtn">Listeyi Sil</button>
     </div>
   </div>
 
@@ -221,6 +230,13 @@
   </div>
 
   <div class="result" id="result"></div>
+
+  <!-- İzlenenleri sıfırlama alanı -->
+  <div style="text-align: center; margin-top: 20px; margin-bottom: 40px;">
+    <button id="resetWatchedBtn" style="background: transparent; border: none; color: var(--muted); text-decoration: underline; font-size: 0.8rem; cursor: pointer; display: none;">
+      İzlenenler Hafızasını Sıfırla
+    </button>
+  </div>
 </div>
 
 <div class="toast" id="toast">İşlem başarılı!</div>
@@ -228,14 +244,15 @@
 <script>
 (function () {
   const OMDb_KEY = "2e0bedea";
-  // TMDB API Anahtarı (Bearer Token)
   const TMDB_TOKEN = "eyJhbGciOiJIUzI1NiJ9.eyJhdWQiOiJhY2Y3NGI0M2I0MTQ2OWRkODczY2MyYTg3NzA5YTY0OCIsIm5iZiI6MTc5NjQ2OTE2MS4xLCJzdWIiOiI2YjEzZjFhOTJhZTliNzVhN2FkZTBlMzgiLCJzY29wZXMiOlsiYXBpX3JlYWQiXSwidmVyc2lvbiI6MX0.tg8TY5dETu5Cj7yQX--yjBNfcB-oJVwWsltO66WxyAk";
 
   const LS_WATCHLIST = "imdb_rp_watchlist_v1";
   const LS_FILTERS   = "imdb_rp_filters_v1";
   const LS_DETAILS   = "imdb_rp_details_v2";
+  const LS_WATCHED   = "imdb_rp_watched_v1"; // İzlenenler listesi
 
   let allRows = [];
+  let watchedIds = new Set();
   let selectedGenres = new Set();
   let selectedTypes  = new Set();
   let availableGenres = [];
@@ -264,11 +281,29 @@
   const emptyNote   = document.getElementById("emptyNote");
   const resultEl    = document.getElementById("result");
   const toastEl     = document.getElementById("toast");
+  const resetWatchedBtn = document.getElementById("resetWatchedBtn");
 
   function showToast(msg) {
     toastEl.textContent = msg;
     toastEl.classList.add("show");
     setTimeout(() => toastEl.classList.remove("show"), 3000);
+  }
+
+  // İzlenenler fonksiyonları
+  function loadWatched() {
+    try {
+      const data = JSON.parse(localStorage.getItem(LS_WATCHED)) || [];
+      watchedIds = new Set(data);
+      updateResetWatchedBtn();
+    } catch { watchedIds = new Set(); }
+  }
+  function saveWatched() {
+    localStorage.setItem(LS_WATCHED, JSON.stringify([...watchedIds]));
+    updateResetWatchedBtn();
+  }
+  function updateResetWatchedBtn() {
+    if (watchedIds.size > 0) resetWatchedBtn.style.display = "inline-block";
+    else resetWatchedBtn.style.display = "none";
   }
 
   function compactRows(rows) {
@@ -307,7 +342,6 @@
     try { return JSON.parse(localStorage.getItem(LS_FILTERS)); } catch { return null; }
   }
 
-  // Detaylar ve Platform Bilgisi Önbelleği
   function loadDetailsCache() {
     try { return JSON.parse(localStorage.getItem(LS_DETAILS)) || {}; }
     catch { return {}; }
@@ -326,6 +360,7 @@
   let detailsCache = loadDetailsCache();
 
   function init() {
+    loadWatched();
     const saved = loadWatchlist();
     if (saved) {
       allRows = saved.rows;
@@ -351,6 +386,16 @@
     syncRatingSliders();
     syncYearSliders();
   }
+
+  resetWatchedBtn.addEventListener("click", () => {
+    if(confirm("İzlenenler hafızası sıfırlansın mı? Daha önce önermesini engellediğiniz tüm yapımlar tekrar havuza girecek.")) {
+      watchedIds.clear();
+      saveWatched();
+      updateMatchStats();
+      showToast("İzlenenler hafızası sıfırlandı.");
+      resultEl.classList.remove("show");
+    }
+  });
 
   function renderWatchlistLoaded(savedAt) {
     const when = savedAt ? new Date(savedAt).toLocaleString("tr-TR") : "";
@@ -429,7 +474,7 @@
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a"); a.href = url; a.download = "pick4me_yedek.json"; a.click();
     URL.revokeObjectURL(url);
-    showToast("Dosya indirildi. WhatsApp'tan belge olarak gönderebilirsiniz.");
+    showToast("Dosya indirildi.");
   });
 
   clearBtn.addEventListener("click", () => {
@@ -525,6 +570,9 @@
     const loY = parseInt(minYearEl.value), hiY = parseInt(maxYearEl.value);
 
     return allRows.filter((r) => {
+      // İzlenenleri (önerme listesinden çıkarılanları) filtrele
+      if (watchedIds.has(r["Const"])) return false;
+
       if (selectedGenres.size > 0) {
         const rowGenres = (r["Genres"] || "").split(",").map(s => s.trim());
         if (!rowGenres.some(g => selectedGenres.has(g))) return false;
@@ -585,12 +633,9 @@
     await renderResult(pick);
   });
 
-  // ---- Veri Çekme Fonksiyonları ----
-
   async function fetchDetails(imdbId) {
     if (detailsCache[imdbId]) return detailsCache[imdbId];
     
-    // 1. OMDb'den Konu ve Afiş Al
     const res = await fetch(`https://www.omdbapi.com/?apikey=${OMDb_KEY}&i=${imdbId}&plot=full`);
     const data = await res.json();
     if (data.Response === "False") throw new Error(data.Error || "OMDb hatası");
@@ -606,48 +651,30 @@
       } catch {}
     }
 
-    // 2. TMDB'den Platform Bilgisi Al
     let providers = [];
     try {
-      // IMDb ID ile TMDB ID'sini bul
       const findRes = await fetch(`https://api.themoviedb.org/3/find/${imdbId}?external_source=imdb_id&language=tr-TR`, {
-        headers: {
-          accept: 'application/json',
-          Authorization: `Bearer ${TMDB_TOKEN}`
-        }
+        headers: { accept: 'application/json', Authorization: `Bearer ${TMDB_TOKEN}` }
       });
       const findData = await findRes.json();
       
-      // Film mi Dizi mi kontrol et
-      let tmdbId = null;
-      let mediaType = null;
-      
+      let tmdbId = null, mediaType = null;
       if (findData.movie_results && findData.movie_results.length > 0) {
-        tmdbId = findData.movie_results[0].id;
-        mediaType = 'movie';
+        tmdbId = findData.movie_results[0].id; mediaType = 'movie';
       } else if (findData.tv_results && findData.tv_results.length > 0) {
-        tmdbId = findData.tv_results[0].id;
-        mediaType = 'tv';
+        tmdbId = findData.tv_results[0].id; mediaType = 'tv';
       }
 
       if (tmdbId && mediaType) {
-        // Watch Providers API'sine istek at (TR için)
         const provRes = await fetch(`https://api.themoviedb.org/3/${mediaType}/${tmdbId}/watch/providers`, {
-          headers: {
-            accept: 'application/json',
-            Authorization: `Bearer ${TMDB_TOKEN}`
-          }
+          headers: { accept: 'application/json', Authorization: `Bearer ${TMDB_TOKEN}` }
         });
         const provData = await provRes.json();
-        
-        // Türkiye (TR) verisi varsa al
         if (provData.results && provData.results.TR && provData.results.TR.flatrate) {
-          providers = provData.results.TR.flatrate; // flatrate = abonelik gerektiren platformlar
+          providers = provData.results.TR.flatrate;
         }
       }
-    } catch (err) {
-      console.warn("Platform bilgisi alınamadı:", err);
-    }
+    } catch (err) { console.warn("Platform bilgisi alınamadı:", err); }
 
     const entry = { poster, plot: plotTr, providers };
     detailsCache[imdbId] = entry;
@@ -676,6 +703,10 @@
           </div>
           <div class="plot loading" id="plotBox">Konu ve platformlar yükleniyor…</div>
           ${url ? `<a href="${url}" target="_blank" rel="noopener">IMDb sayfasında aç ↗</a>` : ""}
+          
+          <div class="action-bar">
+            <button class="btn-watched" id="markWatchedBtn">✅ İzledim, Bir Daha Önerme</button>
+          </div>
         </div>
       </div>
     `;
@@ -692,10 +723,25 @@
     const plotBox   = document.getElementById("plotBox");
     const providersBox = document.getElementById("providersBox");
     const providersList = document.getElementById("providersList");
+    const markWatchedBtn = document.getElementById("markWatchedBtn");
+
+    // İzleme butonuna tıklama olayı
+    markWatchedBtn.addEventListener("click", () => {
+      if(!imdbId) return;
+      watchedIds.add(imdbId);
+      saveWatched();
+      updateMatchStats();
+      markWatchedBtn.textContent = "✔️ Önerilerden Çıkarıldı";
+      markWatchedBtn.classList.add("marked");
+      markWatchedBtn.disabled = true;
+      showToast("Yapım listeden çıkarıldı, bir daha önerilmeyecek.");
+    });
 
     if (!imdbId) {
       plotBox.textContent = "IMDb ID bulunamadı."; plotBox.classList.remove("loading");
-      posterBox.innerHTML = "Kapak<br>bulunamadı"; return;
+      posterBox.innerHTML = "Kapak<br>bulunamadı"; 
+      markWatchedBtn.disabled = true;
+      return;
     }
 
     try {
@@ -711,26 +757,18 @@
       plotBox.textContent = plot || "Konu bilgisi bulunamadı.";
       plotBox.classList.remove("loading");
 
-      // Platformları ekrana bas
       if (providers && providers.length > 0) {
         providersBox.style.display = "block";
         providersList.innerHTML = "";
         providers.forEach(p => {
           const item = document.createElement("div");
           item.className = "provider-item";
-          
-          // Logo varsa ekle
           let logoHtml = "";
-          if (p.logo_path) {
-            logoHtml = `<img src="https://image.tmdb.org/t/p/w92${p.logo_path}" alt="${p.provider_name}">`;
-          }
-          
+          if (p.logo_path) logoHtml = `<img src="https://image.tmdb.org/t/p/w92${p.logo_path}" alt="${p.provider_name}">`;
           item.innerHTML = `${logoHtml} <span>${p.provider_name}</span>`;
           providersList.appendChild(item);
         });
-      } else {
-        providersBox.style.display = "none";
-      }
+      } else { providersBox.style.display = "none"; }
 
     } catch (err) {
       plotBox.textContent = "Detaylar alınamadı: " + err.message; plotBox.classList.remove("loading");
