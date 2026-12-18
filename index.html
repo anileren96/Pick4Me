@@ -2,39 +2,35 @@
 <html lang="tr">
 <head>
 <meta charset="UTF-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>IMDb Watchlist Random Picker</title>
 <script src="https://cdn.jsdelivr.net/npm/papaparse@5.4.1/papaparse.min.js"></script>
 <style>
   :root {
     --bg: #0f1115; --card: #181b22; --border: #2a2f3a;
     --text: #e6e8ee; --muted: #9aa3b2; --accent: #f5c518; --accent2: #4f8cff;
-    --danger: #ff8a8a;
   }
   * { box-sizing: border-box; }
   body {
     margin: 0; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
-    background: var(--bg); color: var(--text); padding: 16px;
+    background: var(--bg); color: var(--text); padding: 24px;
     display: flex; justify-content: center;
-    -webkit-text-size-adjust: 100%;
   }
   .app { width: 100%; max-width: 820px; }
-  h1 { font-size: 1.4rem; margin: 0 0 4px; }
-  .sub { color: var(--muted); margin-bottom: 20px; font-size: .85rem; line-height: 1.4; }
+  h1 { font-size: 1.6rem; margin: 0 0 4px; }
+  .sub { color: var(--muted); margin-bottom: 24px; font-size: .9rem; }
   .card {
     background: var(--card); border: 1px solid var(--border);
-    border-radius: 14px; padding: 16px; margin-bottom: 16px;
+    border-radius: 14px; padding: 20px; margin-bottom: 18px;
   }
-  label { display: block; font-size: .8rem; color: var(--muted); margin-bottom: 6px; }
+  label { display: block; font-size: .85rem; color: var(--muted); margin-bottom: 6px; }
   input[type="file"] {
-    width: 100%; padding: 10px; background: #10131a;
+    width: 100%; padding: 12px; background: #10131a;
     border: 1px dashed var(--border); border-radius: 10px;
-    color: var(--text); cursor: pointer; font-family: monospace; font-size: .75rem;
+    color: var(--text); cursor: pointer;
   }
-  
-  .grid { display: grid; grid-template-columns: 1fr; gap: 16px; }
-  @media (min-width: 601px) { .grid { grid-template-columns: 1fr 1fr; } }
-  
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  @media (max-width: 600px) { .grid { grid-template-columns: 1fr; } }
   .genres { display: flex; flex-wrap: wrap; gap: 8px; }
   .chip {
     padding: 6px 12px; border-radius: 999px; border: 1px solid var(--border);
@@ -42,33 +38,20 @@
     font-size: .8rem; user-select: none; transition: .15s;
   }
   .chip.active { background: var(--accent); color: #111; border-color: var(--accent); font-weight: 600; }
-  
-  .types { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-  @media (min-width: 601px) { .types { display: flex; flex-wrap: wrap; } }
-  
+  .types { display: flex; gap: 8px; flex-wrap: wrap; }
   .type-btn {
-    flex: 1; padding: 10px 8px; border-radius: 10px;
+    flex: 1; min-width: 90px; padding: 10px; border-radius: 10px;
     border: 1px solid var(--border); background: #10131a;
-    color: var(--muted); cursor: pointer; font-size: .8rem; transition: .15s;
-    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
-    text-align: center;
+    color: var(--muted); cursor: pointer; font-size: .85rem; transition: .15s;
   }
-  .type-btn .type-count { font-size: .7rem; color: var(--muted); font-weight: 400; }
   .type-btn.active { background: var(--accent2); color: #fff; border-color: var(--accent2); font-weight: 600; }
-  .type-btn.active .type-count { color: rgba(255,255,255,.85); }
-  
-  .range-group { margin-bottom: 16px; }
-  .range-group:last-child { margin-bottom: 0; }
-  
-  .range-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; }
-  .range-row input[type="range"] { flex: 1; accent-color: var(--accent); min-width: 0; }
+  .range-row { display: flex; align-items: center; gap: 12px; }
+  .range-row input[type="range"] { flex: 1; accent-color: var(--accent); }
   .range-val {
-    width: 50px; text-align: center; background: #10131a;
+    min-width: 48px; text-align: center; background: #10131a;
     border: 1px solid var(--border); border-radius: 8px;
-    padding: 6px 2px; font-variant-numeric: tabular-nums; font-size: .8rem;
-    flex-shrink: 0;
+    padding: 6px 8px; font-variant-numeric: tabular-nums;
   }
-
   button.go {
     width: 100%; padding: 16px; font-size: 1rem; font-weight: 700;
     background: var(--accent); color: #111; border: none;
@@ -77,116 +60,65 @@
   button.go:hover { filter: brightness(1.1); }
   button.go:disabled { opacity: .4; cursor: not-allowed; }
   .stats { color: var(--muted); font-size: .85rem; margin-top: 10px; text-align: center; }
-  .stats-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+  .stats-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 10px; }
   .stats-row .stats { margin: 0; text-align: left; }
-  
-  .btn-group { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
-  .btn-action {
-    flex: 1; min-width: 120px; background: #232833; border: 1px solid var(--border); color: var(--text);
-    padding: 12px 10px; border-radius: 8px; font-size: .8rem; font-weight: 500;
-    cursor: pointer; transition: .15s; align-items: center; justify-content: center; gap: 6px;
+  .btn-clear {
+    background: transparent; border: 1px solid #5a2a2a; color: #ff8a8a;
+    padding: 8px 14px; border-radius: 8px; font-size: .8rem;
+    cursor: pointer; transition: .15s; display: none;
   }
-  .btn-action:hover { background: #2d333f; }
-  .btn-action.primary { background: var(--accent2); color: #fff; border-color: var(--accent2); font-weight: 600;}
-  .btn-action.primary:hover { filter: brightness(1.1); }
-  .btn-action.danger { border-color: #5a2a2a; color: var(--danger); flex: none; background: transparent;}
-  .btn-action.danger:hover { background: rgba(255,138,138,.1); }
-
-  .toast {
-    position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%) translateY(100px);
-    background: #232833; color: #fff; padding: 12px 24px; border-radius: 10px;
-    border: 1px solid var(--accent2); font-size: .85rem; opacity: 0; transition: .3s;
-    z-index: 1000; pointer-events: none; text-align: center; width: 90%; max-width: 350px;
-  }
-  .toast.show { transform: translateX(-50%) translateY(0); opacity: 1; }
-
+  .btn-clear:hover { background: rgba(255,138,138,.1); }
+  .btn-clear.show { display: inline-block; }
   .result {
     background: linear-gradient(135deg, #1c2029, #161922);
     border: 1px solid var(--border); border-radius: 14px;
-    padding: 16px; margin-top: 16px; display: none; overflow: hidden;
+    padding: 22px; margin-top: 18px; display: none; overflow: hidden;
   }
   .result.show { display: block; animation: pop .25s ease; }
   @keyframes pop { from { transform: scale(.97); opacity: 0; } to { transform: scale(1); opacity: 1; } }
-  .result-content { display: flex; flex-direction: column; gap: 16px; }
-  
-  @media (min-width: 601px) {
-    .result-content { flex-direction: row; gap: 20px; }
-  }
-  
+  .result-content { display: flex; gap: 20px; flex-wrap: wrap; }
   .poster {
-    width: 100%; max-width: 200px; height: auto; aspect-ratio: 2/3;
-    object-fit: cover; border-radius: 10px; background: #10131a;
-    border: 1px solid var(--border); margin: 0 auto;
+    width: 140px; height: 210px; object-fit: cover;
+    border-radius: 10px; background: #10131a; flex-shrink: 0;
+    border: 1px solid var(--border);
   }
   .poster-placeholder {
-    width: 100%; max-width: 200px; height: auto; aspect-ratio: 2/3;
-    display: flex; align-items: center; justify-content: center; 
-    color: var(--muted); font-size: .8rem;
+    width: 140px; height: 210px; display: flex; align-items: center;
+    justify-content: center; color: var(--muted); font-size: .8rem;
     text-align: center; padding: 8px; background: #10131a;
-    border-radius: 10px; border: 1px solid var(--border); margin: 0 auto;
+    border-radius: 10px; flex-shrink: 0; border: 1px solid var(--border);
   }
-  
-  .info { flex: 1; min-width: 0; }
-  .info h2 { margin: 0 0 6px; font-size: 1.2rem; }
-  .info .badges { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+  .info { flex: 1; min-width: 240px; }
+  .info h2 { margin: 0 0 6px; font-size: 1.4rem; }
+  .info .badges { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
   .badge {
-    font-size: .7rem; padding: 4px 8px; border-radius: 999px;
+    font-size: .75rem; padding: 4px 10px; border-radius: 999px;
     background: #232833; color: var(--muted); border: 1px solid var(--border);
   }
   .badge.rating { background: rgba(245,197,24,.15); color: var(--accent); border-color: rgba(245,197,24,.3); }
-  
+  .badge.runtime { background: rgba(79,140,255,.15); color: var(--accent2); border-color: rgba(79,140,255,.35); }
   .plot {
-    font-size: .85rem; line-height: 1.5; color: #c5c9d4;
+    font-size: .9rem; line-height: 1.6; color: #c5c9d4;
     margin: 12px 0; padding: 12px; background: #10131a;
     border-radius: 10px; border-left: 3px solid var(--accent);
   }
   .plot.loading { color: var(--muted); font-style: italic; }
-  
-  .providers-box {
-    margin: 12px 0; padding: 12px; background: #10131a;
-    border-radius: 10px; border: 1px solid var(--border);
-  }
-  .providers-box h4 { margin: 0 0 8px 0; font-size: 0.8rem; color: var(--muted); font-weight: normal; }
-  .providers-list { display: flex; flex-wrap: wrap; gap: 8px; }
-  .provider-item {
-    display: flex; align-items: center; gap: 6px;
-    background: #232833; padding: 4px 10px; border-radius: 8px;
-    font-size: 0.75rem; color: var(--text); border: 1px solid var(--border);
-  }
-  .provider-item img { height: 16px; border-radius: 4px; }
-  
-  .action-bar {
-    display: flex; gap: 8px; margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--border);
-  }
-  .btn-watched {
-    flex: 1; padding: 12px; background: #2d333f; color: #fff; border: 1px solid var(--border);
-    border-radius: 10px; font-size: .9rem; font-weight: 600; cursor: pointer; transition: .15s;
-    display: flex; align-items: center; justify-content: center; gap: 6px;
-  }
-  .btn-watched:hover { background: #3a404e; }
-  .btn-watched:disabled { opacity: .5; cursor: not-allowed; }
-  .btn-watched.marked { background: rgba(138, 255, 138, 0.1); border-color: #4caf50; color: #4caf50; }
-
-  .info a { color: var(--accent2); text-decoration: none; font-size: .85rem; display: inline-block; margin-top: 4px;}
-  .empty-note { color: var(--danger); font-size: .85rem; margin-top: 8px; display: none; }
+  .info a { color: var(--accent2); text-decoration: none; font-size: .9rem; }
+  .info a:hover { text-decoration: underline; }
+  .empty-note { color: #ff8a8a; font-size: .85rem; margin-top: 8px; display: none; }
 </style>
 </head>
 <body>
 <div class="app">
   <h1>🎬 IMDb Watchlist Random Picker</h1>
-  <p class="sub">Watchlist CSV'ni (veya yedek .json dosyanı) yükle, filtrele, rastgele bir yapım seç.</p>
+  <p class="sub">Watchlist CSV'ni yükle, filtrele, rastgele bir yapım seç. Veriler tarayıcında saklanır.</p>
 
   <div class="card">
-    <label>1. IMDb CSV veya Yedek (.json) Dosyan</label>
-    <input type="file" id="fileInput" accept=".csv, .json" />
-    
+    <label>1. IMDb CSV dosyan</label>
+    <input type="file" id="fileInput" accept=".csv" />
     <div class="stats-row">
       <div class="stats" id="fileStats">Henüz dosya yüklenmedi.</div>
-    </div>
-    
-    <div class="btn-group" id="actionButtons" style="display:none;">
-      <button class="btn-action primary" id="shareFileBtn">💾 Yedek Dosyası İndir</button>
-      <button class="btn-action danger" id="clearBtn">Listeyi Sil</button>
+      <button class="btn-clear" id="clearBtn">Watchlist'i temizle</button>
     </div>
   </div>
 
@@ -202,24 +134,12 @@
       </div>
     </div>
 
-    <div class="range-group">
-      <label>IMDb puan aralığı</label>
-      <div class="range-row">
-        <span class="range-val" id="minVal">0</span>
-        <input type="range" id="minRating" min="0" max="10" step="0.1" value="0" />
-        <input type="range" id="maxRating" min="0" max="10" step="0.1" value="10" />
-        <span class="range-val" id="maxVal">10</span>
-      </div>
-    </div>
-
-    <div class="range-group">
-      <label>Çıkış yılı aralığı</label>
-      <div class="range-row">
-        <span class="range-val" id="minYearVal">1900</span>
-        <input type="range" id="minYear" min="1900" max="2025" step="1" value="1900" />
-        <input type="range" id="maxYear" min="1900" max="2025" step="1" value="2025" />
-        <span class="range-val" id="maxYearVal">2025</span>
-      </div>
+    <label>IMDb puan aralığı</label>
+    <div class="range-row">
+      <span class="range-val" id="minVal">0.0</span>
+      <input type="range" id="minRating" min="0" max="10" step="0.1" value="0" />
+      <input type="range" id="maxRating" min="0" max="10" step="0.1" value="10" />
+      <span class="range-val" id="maxVal">10.0</span>
     </div>
 
     <div style="margin-top:18px;">
@@ -230,95 +150,37 @@
   </div>
 
   <div class="result" id="result"></div>
-
-  <!-- İzlenenleri sıfırlama alanı -->
-  <div style="text-align: center; margin-top: 20px; margin-bottom: 40px;">
-    <button id="resetWatchedBtn" style="background: transparent; border: none; color: var(--muted); text-decoration: underline; font-size: 0.8rem; cursor: pointer; display: none;">
-      İzlenenler Hafızasını Sıfırla
-    </button>
-  </div>
 </div>
-
-<div class="toast" id="toast">İşlem başarılı!</div>
 
 <script>
 (function () {
-  const OMDb_KEY = "2e0bedea";
-  const TMDB_TOKEN = "eyJhbGciOiJIUzI1NiJ9.eyJhdWQiOiJhY2Y3NGI0M2I0MTQ2OWRkODczY2MyYTg3NzA5YTY0OCIsIm5iZiI6MTc5NjQ2OTE2MS4xLCJzdWIiOiI2YjEzZjFhOTJhZTliNzVhN2FkZTBlMzgiLCJzY29wZXMiOlsiYXBpX3JlYWQiXSwidmVyc2lvbiI6MX0.tg8TY5dETu5Cj7yQX--yjBNfcB-oJVwWsltO66WxyAk";
-
   const LS_WATCHLIST = "imdb_rp_watchlist_v1";
   const LS_FILTERS   = "imdb_rp_filters_v1";
-  const LS_DETAILS   = "imdb_rp_details_v2";
-  const LS_WATCHED   = "imdb_rp_watched_v1"; // İzlenenler listesi
+  const LS_CACHE     = "imdb_rp_cache_v1";
+  const OMDB_KEY     = "2e0bedea";
+  const TYPES = ["Movie", "TV Series", "TV Mini Series"];
 
   let allRows = [];
-  let watchedIds = new Set();
   let selectedGenres = new Set();
   let selectedTypes  = new Set();
   let availableGenres = [];
-  let availableTypes  = [];
+  let cache = {};
 
   const fileInput   = document.getElementById("fileInput");
   const fileStats   = document.getElementById("fileStats");
   const clearBtn    = document.getElementById("clearBtn");
-  const shareFileBtn= document.getElementById("shareFileBtn");
-  const actionButtons = document.getElementById("actionButtons");
   const genresEl    = document.getElementById("genres");
   const typesEl     = document.getElementById("types");
-  
   const minRatingEl = document.getElementById("minRating");
   const maxRatingEl = document.getElementById("maxRating");
   const minValEl    = document.getElementById("minVal");
   const maxValEl    = document.getElementById("maxVal");
-
-  const minYearEl   = document.getElementById("minYear");
-  const maxYearEl   = document.getElementById("maxYear");
-  const minYearValEl= document.getElementById("minYearVal");
-  const maxYearValEl= document.getElementById("maxYearVal");
-
   const pickBtn     = document.getElementById("pickBtn");
   const matchStats  = document.getElementById("matchStats");
   const emptyNote   = document.getElementById("emptyNote");
   const resultEl    = document.getElementById("result");
-  const toastEl     = document.getElementById("toast");
-  const resetWatchedBtn = document.getElementById("resetWatchedBtn");
 
-  function showToast(msg) {
-    toastEl.textContent = msg;
-    toastEl.classList.add("show");
-    setTimeout(() => toastEl.classList.remove("show"), 3000);
-  }
-
-  // İzlenenler fonksiyonları
-  function loadWatched() {
-    try {
-      const data = JSON.parse(localStorage.getItem(LS_WATCHED)) || [];
-      watchedIds = new Set(data);
-      updateResetWatchedBtn();
-    } catch { watchedIds = new Set(); }
-  }
-  function saveWatched() {
-    localStorage.setItem(LS_WATCHED, JSON.stringify([...watchedIds]));
-    updateResetWatchedBtn();
-  }
-  function updateResetWatchedBtn() {
-    if (watchedIds.size > 0) resetWatchedBtn.style.display = "inline-block";
-    else resetWatchedBtn.style.display = "none";
-  }
-
-  function compactRows(rows) {
-    return rows.map(r => ({
-      t: r["Title"] || "", y: r["Year"] || "", r: r["IMDb Rating"] || "",
-      ty: r["Title Type"] || "", g: r["Genres"] || "", c: r["Const"] || "", u: r["URL"] || ""
-    }));
-  }
-  function expandRows(compact) {
-    return compact.map(c => ({
-      "Title": c.t, "Year": c.y, "IMDb Rating": c.r,
-      "Title Type": c.ty, "Genres": c.g, "Const": c.c, "URL": c.u
-    }));
-  }
-
+  // ---------- localStorage ----------
   function saveWatchlist(rows) {
     try { localStorage.setItem(LS_WATCHLIST, JSON.stringify({ savedAt: Date.now(), rows })); }
     catch (e) { console.warn("Watchlist kaydedilemedi:", e); }
@@ -331,47 +193,30 @@
       return (data && Array.isArray(data.rows)) ? data : null;
     } catch { return null; }
   }
+  function clearWatchlist() { localStorage.removeItem(LS_WATCHLIST); }
   function saveFilters() {
     localStorage.setItem(LS_FILTERS, JSON.stringify({
       genres: [...selectedGenres], types: [...selectedTypes],
       min: parseFloat(minRatingEl.value), max: parseFloat(maxRatingEl.value),
-      minY: parseInt(minYearEl.value), maxY: parseInt(maxYearEl.value)
     }));
   }
   function loadFilters() {
     try { return JSON.parse(localStorage.getItem(LS_FILTERS)); } catch { return null; }
   }
-
-  function loadDetailsCache() {
-    try { return JSON.parse(localStorage.getItem(LS_DETAILS)) || {}; }
-    catch { return {}; }
+  function saveCache() {
+    try { localStorage.setItem(LS_CACHE, JSON.stringify(cache)); } catch {}
   }
-  function saveDetailsCache(cache) {
-    try { localStorage.setItem(LS_DETAILS, JSON.stringify(cache)); }
-    catch (e) {
-      const keys = Object.keys(cache);
-      if (keys.length > 50) {
-        const trimmed = {};
-        keys.slice(-50).forEach(k => trimmed[k] = cache[k]);
-        try { localStorage.setItem(LS_DETAILS, JSON.stringify(trimmed)); } catch {}
-      }
-    }
+  function loadCache() {
+    try { return JSON.parse(localStorage.getItem(LS_CACHE)) || {}; } catch { return {}; }
   }
-  let detailsCache = loadDetailsCache();
 
+  // ---------- Başlangıç ----------
   function init() {
-    loadWatched();
+    cache = loadCache();
     const saved = loadWatchlist();
-    if (saved) {
-      allRows = saved.rows;
-      renderWatchlistLoaded(saved.savedAt);
-      updateYearBounds();
-    } else {
-      renderWatchlistEmpty();
-    }
-
-    buildGenres();
-    buildTypes();
+    if (saved) { allRows = saved.rows; renderWatchlistLoaded(saved.savedAt); }
+    else { renderWatchlistEmpty(); }
+    buildGenres(); buildTypes();
 
     const f = loadFilters();
     if (f) {
@@ -379,115 +224,53 @@
       if (Array.isArray(f.types))  f.types.forEach(t => selectedTypes.add(t));
       if (typeof f.min === "number") minRatingEl.value = f.min;
       if (typeof f.max === "number") maxRatingEl.value = f.max;
-      if (typeof f.minY === "number") minYearEl.value = f.minY;
-      if (typeof f.maxY === "number") maxYearEl.value = f.maxY;
     }
-    applyFilterUI();
-    syncRatingSliders();
-    syncYearSliders();
+    applyFilterUI(); syncSliders();
   }
-
-  resetWatchedBtn.addEventListener("click", () => {
-    if(confirm("İzlenenler hafızası sıfırlansın mı? Daha önce önermesini engellediğiniz tüm yapımlar tekrar havuza girecek.")) {
-      watchedIds.clear();
-      saveWatched();
-      updateMatchStats();
-      showToast("İzlenenler hafızası sıfırlandı.");
-      resultEl.classList.remove("show");
-    }
-  });
 
   function renderWatchlistLoaded(savedAt) {
     const when = savedAt ? new Date(savedAt).toLocaleString("tr-TR") : "";
     fileStats.textContent = `✔️ ${allRows.length} yapım kayıtlı.${when ? " (yüklenme: " + when + ")" : ""}`;
-    actionButtons.style.display = "flex"; 
+    clearBtn.classList.add("show");
   }
   function renderWatchlistEmpty() {
     fileStats.textContent = "Henüz dosya yüklenmedi.";
-    actionButtons.style.display = "none"; 
+    clearBtn.classList.remove("show");
   }
 
-  function updateYearBounds() {
-    let minYear = 2100, maxYear = 1800;
-    allRows.forEach(r => {
-      const match = (r["Year"] || "").match(/\d{4}/);
-      if (match) {
-        const y = parseInt(match[0], 10);
-        if (y < minYear) minYear = y;
-        if (y > maxYear) maxYear = y;
-      }
-    });
-    if (minYear > maxYear) { minYear = 1900; maxYear = new Date().getFullYear(); }
-    minYearEl.min = minYear; maxYearEl.min = minYear;
-    minYearEl.max = maxYear; maxYearEl.max = maxYear;
-    minYearEl.value = minYear; maxYearEl.value = maxYear;
-  }
-
+  // ---------- CSV ----------
   fileInput.addEventListener("change", (e) => {
     const file = e.target.files[0];
     if (!file) return;
     fileStats.textContent = "Okunuyor...";
-
-    if (file.name.endsWith(".json")) {
-      const reader = new FileReader();
-      reader.onload = (ev) => {
-        try {
-          const parsed = JSON.parse(ev.target.result);
-          if (parsed && Array.isArray(parsed.rows)) {
-            allRows = expandRows(parsed.rows);
-            saveWatchlist(allRows);
-            renderWatchlistLoaded(Date.now());
-            updateYearBounds();
-            buildGenres(); buildTypes(); pruneSelections();
-            applyFilterUI(); syncRatingSliders(); syncYearSliders(); saveFilters();
-            showToast("Yedek dosyası başarıyla yüklendi!");
-          } else throw new Error("Geçersiz format");
-        } catch (err) {
-          fileStats.textContent = "Hata: Geçersiz yedek dosyası.";
-        }
-      };
-      reader.readAsText(file);
-    } else {
-      Papa.parse(file, {
-        header: true, skipEmptyLines: true,
-        complete: (results) => {
-          allRows = results.data.map((row) => {
-            const clean = {};
-            for (const k in row) clean[k.trim()] = row[k];
-            return clean;
-          }).filter((r) => r["Title"] && r["Title"].trim() !== "");
-          saveWatchlist(allRows);
-          renderWatchlistLoaded(Date.now());
-          updateYearBounds();
-          buildGenres(); buildTypes(); pruneSelections();
-          applyFilterUI(); syncRatingSliders(); syncYearSliders(); saveFilters();
-        },
-        error: (err) => { fileStats.textContent = "Hata: " + err.message; },
-      });
-    }
-  });
-
-  shareFileBtn.addEventListener("click", () => {
-    if (allRows.length === 0) return;
-    const data = JSON.stringify({ v: 1, rows: compactRows(allRows) });
-    const blob = new Blob([data], { type: "application/json" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a"); a.href = url; a.download = "pick4me_yedek.json"; a.click();
-    URL.revokeObjectURL(url);
-    showToast("Dosya indirildi.");
+    Papa.parse(file, {
+      header: true, skipEmptyLines: true,
+      complete: (results) => {
+        allRows = results.data.map((row) => {
+          const clean = {};
+          for (const k in row) clean[k.trim()] = row[k];
+          return clean;
+        }).filter((r) => r["Title"] && r["Title"].trim() !== "");
+        saveWatchlist(allRows);
+        renderWatchlistLoaded(Date.now());
+        buildGenres(); buildTypes(); pruneSelections();
+        applyFilterUI(); syncSliders(); saveFilters();
+      },
+      error: (err) => { fileStats.textContent = "Hata: " + err.message; },
+    });
   });
 
   clearBtn.addEventListener("click", () => {
     if (!confirm("Kayıtlı watchlist silinsin mi?")) return;
-    localStorage.removeItem(LS_WATCHLIST);
-    allRows = [];
+    clearWatchlist(); allRows = [];
     selectedGenres.clear(); selectedTypes.clear();
     minRatingEl.value = 0; maxRatingEl.value = 10;
     fileInput.value = ""; renderWatchlistEmpty();
-    buildGenres(); buildTypes(); applyFilterUI(); syncRatingSliders(); syncYearSliders();
+    buildGenres(); buildTypes(); applyFilterUI(); syncSliders();
     saveFilters(); resultEl.classList.remove("show"); resultEl.innerHTML = "";
   });
 
+  // ---------- Tür / Tip ----------
   function buildGenres() {
     const set = new Set();
     allRows.forEach((r) => {
@@ -506,24 +289,11 @@
       genresEl.appendChild(chip);
     });
   }
-
   function buildTypes() {
-    const set = new Set();
-    allRows.forEach((r) => { const t = (r["Title Type"] || "").trim(); if (t) set.add(t); });
-    const KNOWN_ORDER = ["Movie", "TV Series", "TV Mini Series", "TV Movie", "Short"];
-    availableTypes = [...set].sort((a, b) => {
-      const ia = KNOWN_ORDER.indexOf(a), ib = KNOWN_ORDER.indexOf(b);
-      if (ia !== -1 && ib !== -1) return ia - ib;
-      if (ia !== -1) return -1; if (ib !== -1) return 1;
-      return a.localeCompare(b);
-    });
     typesEl.innerHTML = "";
-    availableTypes.forEach((t) => {
+    TYPES.forEach((t) => {
       const btn = document.createElement("div");
-      btn.className = "type-btn"; btn.dataset.type = t;
-      const label = document.createElement("span"); label.textContent = t;
-      const count = document.createElement("span"); count.className = "type-count"; count.dataset.countFor = t;
-      btn.appendChild(label); btn.appendChild(count);
+      btn.className = "type-btn"; btn.textContent = t; btn.dataset.type = t;
       btn.addEventListener("click", () => {
         if (selectedTypes.has(t)) { selectedTypes.delete(t); btn.classList.remove("active"); }
         else { selectedTypes.add(t); btn.classList.add("active"); }
@@ -532,100 +302,52 @@
       typesEl.appendChild(btn);
     });
   }
-
   function pruneSelections() {
     const genreSet = new Set(availableGenres);
     [...selectedGenres].forEach(g => { if (!genreSet.has(g)) selectedGenres.delete(g); });
-    const typeSet = new Set(availableTypes);
-    [...selectedTypes].forEach(t => { if (!typeSet.has(t)) selectedTypes.delete(t); });
   }
-
   function applyFilterUI() {
     genresEl.querySelectorAll(".chip").forEach(chip => chip.classList.toggle("active", selectedGenres.has(chip.dataset.genre)));
     typesEl.querySelectorAll(".type-btn").forEach(btn => btn.classList.toggle("active", selectedTypes.has(btn.dataset.type)));
   }
 
-  function syncRatingSliders() {
+  // ---------- Slider ----------
+  function syncSliders() {
     let lo = parseFloat(minRatingEl.value), hi = parseFloat(maxRatingEl.value);
     if (lo > hi) { maxRatingEl.value = lo; hi = lo; }
     minValEl.textContent = lo.toFixed(1);
     maxValEl.textContent = hi.toFixed(1);
     updateMatchStats();
   }
-  minRatingEl.addEventListener("input", () => { syncRatingSliders(); saveFilters(); });
-  maxRatingEl.addEventListener("input", () => { syncRatingSliders(); saveFilters(); });
+  minRatingEl.addEventListener("input", () => { syncSliders(); saveFilters(); });
+  maxRatingEl.addEventListener("input", () => { syncSliders(); saveFilters(); });
 
-  function syncYearSliders() {
-    let lo = parseInt(minYearEl.value), hi = parseInt(maxYearEl.value);
-    if (lo > hi) { maxYearEl.value = lo; hi = lo; }
-    minYearValEl.textContent = lo;
-    maxYearValEl.textContent = hi;
-    updateMatchStats();
-  }
-  minYearEl.addEventListener("input", () => { syncYearSliders(); saveFilters(); });
-  maxYearEl.addEventListener("input", () => { syncYearSliders(); saveFilters(); });
-
-  function getFiltered(ignoreType = false) {
-    const loR = parseFloat(minRatingEl.value), hiR = parseFloat(maxRatingEl.value);
-    const loY = parseInt(minYearEl.value), hiY = parseInt(maxYearEl.value);
-
+  // ---------- Filtreleme ----------
+  function getFiltered() {
+    const lo = parseFloat(minRatingEl.value), hi = parseFloat(maxRatingEl.value);
     return allRows.filter((r) => {
-      // İzlenenleri (önerme listesinden çıkarılanları) filtrele
-      if (watchedIds.has(r["Const"])) return false;
-
       if (selectedGenres.size > 0) {
         const rowGenres = (r["Genres"] || "").split(",").map(s => s.trim());
         if (!rowGenres.some(g => selectedGenres.has(g))) return false;
       }
-      if (!ignoreType && selectedTypes.size > 0) {
+      if (selectedTypes.size > 0) {
         if (!selectedTypes.has((r["Title Type"] || "").trim())) return false;
       }
-      
-      const match = (r["Year"] || "").match(/\d{4}/);
-      if (match) {
-        const y = parseInt(match[0], 10);
-        if (y < loY || y > hiY) return false;
-      } else {
-        if (loY > parseInt(minYearEl.min) || hiY < parseInt(maxYearEl.max)) return false;
-      }
-
       const rating = parseFloat(r["IMDb Rating"]);
-      if (!isNaN(rating)) { if (rating < loR || rating > hiR) return false; }
-      else { if (!(loR <= 0 && hiR >= 10)) return false; }
-      
+      if (!isNaN(rating)) { if (rating < lo || rating > hi) return false; }
+      else { if (!(lo <= 0 && hi >= 10)) return false; }
       return true;
     });
   }
-
-  function updateTypeCounts() {
-    if (allRows.length === 0) {
-      typesEl.querySelectorAll(".type-count").forEach(el => { el.textContent = ""; });
-      return;
-    }
-    const baseRows = getFiltered(true);
-    const counts = {};
-    baseRows.forEach((r) => {
-      const t = (r["Title Type"] || "").trim();
-      counts[t] = (counts[t] || 0) + 1;
-    });
-    typesEl.querySelectorAll(".type-count").forEach((el) => {
-      const t = el.dataset.countFor;
-      el.textContent = `(${counts[t] || 0})`;
-    });
-  }
-
   function updateMatchStats() {
-    if (allRows.length === 0) {
-      matchStats.textContent = ""; pickBtn.disabled = true;
-      emptyNote.style.display = "none"; updateTypeCounts(); return;
-    }
+    if (allRows.length === 0) { matchStats.textContent = ""; pickBtn.disabled = true; emptyNote.style.display = "none"; return; }
     const filtered = getFiltered();
     matchStats.textContent = `${filtered.length} yapım eşleşiyor.`;
     pickBtn.disabled = filtered.length === 0;
     emptyNote.style.display = filtered.length === 0 ? "block" : "none";
-    updateTypeCounts();
   }
 
+  // ---------- Rastgele seç ----------
   pickBtn.addEventListener("click", async () => {
     const filtered = getFiltered();
     if (filtered.length === 0) return;
@@ -633,63 +355,96 @@
     await renderResult(pick);
   });
 
-  async function fetchDetails(imdbId) {
-    if (detailsCache[imdbId]) return detailsCache[imdbId];
-    
-    const res = await fetch(`https://www.omdbapi.com/?apikey=${OMDb_KEY}&i=${imdbId}&plot=full`);
+  // ---------- OMDb + çeviri + runtime ----------
+  function parseMinutes(str) {
+    // "45 min" veya "142 min" -> number; "1 h 45 min" -> 105
+    if (!str || str === "N/A") return null;
+    const m = /(\d+)\s*min/i.exec(str);
+    const h = /(\d+)\s*h/i.exec(str);
+    if (h) return parseInt(h[1], 10) * 60 + (m ? parseInt(m[1], 10) : 0);
+    if (m) return parseInt(m[1], 10);
+    return null;
+  }
+
+  async function getTotalEpisodes(imdbId, totalSeasons) {
+    // Her sezonu sorgula ve bölüm sayılarını topla
+    let total = 0;
+    for (let s = 1; s <= totalSeasons; s++) {
+      const res = await fetch(`https://www.omdbapi.com/?apikey=${OMDB_KEY}&i=${imdbId}&Season=${s}`);
+      const data = await res.json();
+      if (data && data.Response === "True" && Array.isArray(data.Episodes)) {
+        total += data.Episodes.length;
+      }
+    }
+    return total;
+  }
+
+  async function getDetails(imdbId, titleType, csvRuntime) {
+    if (cache[imdbId]) return cache[imdbId];
+
+    const res = await fetch(`https://www.omdbapi.com/?apikey=${OMDB_KEY}&i=${imdbId}&plot=full`);
     const data = await res.json();
     if (data.Response === "False") throw new Error(data.Error || "OMDb hatası");
 
-    const poster = (data.Poster && data.Poster !== "N/A") ? data.Poster : "";
-    const plotEn = (data.Plot && data.Plot !== "N/A") ? data.Plot : "";
-    let plotTr = plotEn;
-    if (plotEn) {
+    let plotTr = null;
+    if (data.Plot && data.Plot !== "N/A") {
       try {
-        const tr = await fetch(`https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=tr&dt=t&q=${encodeURIComponent(plotEn)}`);
-        const trData = await tr.json();
-        plotTr = trData[0].map(seg => seg[0]).join("") || plotEn;
-      } catch {}
+        const tr = await fetch(`https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=tr&dt=t&q=${encodeURIComponent(data.Plot)}`);
+        const td = await tr.json();
+        plotTr = td[0].map(seg => seg[0]).join("");
+      } catch { plotTr = null; }
     }
 
-    let providers = [];
-    try {
-      const findRes = await fetch(`https://api.themoviedb.org/3/find/${imdbId}?external_source=imdb_id&language=tr-TR`, {
-        headers: { accept: 'application/json', Authorization: `Bearer ${TMDB_TOKEN}` }
-      });
-      const findData = await findRes.json();
-      
-      let tmdbId = null, mediaType = null;
-      if (findData.movie_results && findData.movie_results.length > 0) {
-        tmdbId = findData.movie_results[0].id; mediaType = 'movie';
-      } else if (findData.tv_results && findData.tv_results.length > 0) {
-        tmdbId = findData.tv_results[0].id; mediaType = 'tv';
-      }
+    // Runtime bilgisi
+    let runtimeInfo = null;
+    const isSeries = (titleType || "").trim() === "TV Series" || (titleType || "").trim() === "TV Mini Series";
 
-      if (tmdbId && mediaType) {
-        const provRes = await fetch(`https://api.themoviedb.org/3/${mediaType}/${tmdbId}/watch/providers`, {
-          headers: { accept: 'application/json', Authorization: `Bearer ${TMDB_TOKEN}` }
-        });
-        const provData = await provRes.json();
-        if (provData.results && provData.results.TR && provData.results.TR.flatrate) {
-          providers = provData.results.TR.flatrate;
-        }
+    if (isSeries) {
+      const seasons = parseInt(data.totalSeasons, 10) || null;
+      const epMin = parseMinutes(data.Runtime); // OMDb: dizi için bölüm süresi
+      let episodes = null;
+      if (seasons) {
+        try { episodes = await getTotalEpisodes(imdbId, seasons); } catch {}
       }
-    } catch (err) { console.warn("Platform bilgisi alınamadı:", err); }
+      runtimeInfo = { kind: "series", seasons, episodes, epMin };
+    } else {
+      const mins = parseMinutes(data.Runtime) || (csvRuntime ? parseInt(csvRuntime, 10) : null);
+      runtimeInfo = { kind: "movie", mins };
+    }
 
-    const entry = { poster, plot: plotTr, providers };
-    detailsCache[imdbId] = entry;
-    saveDetailsCache(detailsCache);
-    return entry;
+    const out = {
+      poster: (data.Poster && data.Poster !== "N/A") ? data.Poster : null,
+      plotEn: (data.Plot && data.Plot !== "N/A") ? data.Plot : null,
+      plotTr: plotTr,
+      runtime: runtimeInfo,
+    };
+    cache[imdbId] = out;
+    saveCache();
+    return out;
+  }
+
+  function runtimeBadgeHtml(rt) {
+    if (!rt) return "";
+    if (rt.kind === "movie") {
+      return rt.mins ? `<span class="badge runtime">🕒 ${rt.mins} dk</span>` : "";
+    }
+    // series
+    const parts = [];
+    if (rt.seasons) parts.push(`${rt.seasons} sezon`);
+    if (rt.episodes) parts.push(`${rt.episodes} bölüm`);
+    if (rt.epMin) parts.push(`bölüm ~${rt.epMin} dk`);
+    return parts.length ? `<span class="badge runtime">📺 ${parts.join(" · ")}</span>` : "";
   }
 
   async function renderResult(r) {
-    const title  = r["Title"] || "Bilinmeyen";
-    const year   = r["Year"] || "";
-    const rating = r["IMDb Rating"] || "-";
-    const type   = r["Title Type"] || "";
-    const genres = r["Genres"] || "";
-    const imdbId = r["Const"] || "";
-    const url    = r["URL"] || (imdbId ? `https://www.imdb.com/title/${imdbId}/` : "");
+    const title    = r["Title"] || "Bilinmeyen";
+    const year     = r["Year"] || "";
+    const rating   = r["IMDb Rating"] || "-";
+    const type     = r["Title Type"] || "";
+    const genres   = r["Genres"] || "";
+    const imdbId   = r["Const"] || "";
+    const csvRuntime = r["Runtime (mins)"] || "";
+    const url      = r["URL"] || (imdbId ? `https://www.imdb.com/title/${imdbId}/` : "");
 
     resultEl.innerHTML = `
       <div class="result-content">
@@ -697,16 +452,8 @@
         <div class="info">
           <h2>${escapeHtml(title)}</h2>
           <div class="badges" id="badges"></div>
-          <div class="providers-box" id="providersBox" style="display:none;">
-            <h4>Nerede İzlenir? (Türkiye)</h4>
-            <div class="providers-list" id="providersList"></div>
-          </div>
-          <div class="plot loading" id="plotBox">Konu ve platformlar yükleniyor…</div>
+          <div class="plot loading" id="plotBox">Konu yükleniyor…</div>
           ${url ? `<a href="${url}" target="_blank" rel="noopener">IMDb sayfasında aç ↗</a>` : ""}
-          
-          <div class="action-bar">
-            <button class="btn-watched" id="markWatchedBtn">✅ İzledim, Bir Daha Önerme</button>
-          </div>
         </div>
       </div>
     `;
@@ -719,65 +466,42 @@
     genres.split(",").map(g => g.trim()).filter(Boolean).forEach(g => badges.push(`<span class="badge">${g}</span>`));
     document.getElementById("badges").innerHTML = badges.join("");
 
-    const posterBox = document.getElementById("posterBox");
-    const plotBox   = document.getElementById("plotBox");
-    const providersBox = document.getElementById("providersBox");
-    const providersList = document.getElementById("providersList");
-    const markWatchedBtn = document.getElementById("markWatchedBtn");
-
-    // İzleme butonuna tıklama olayı
-    markWatchedBtn.addEventListener("click", () => {
-      if(!imdbId) return;
-      watchedIds.add(imdbId);
-      saveWatched();
-      updateMatchStats();
-      markWatchedBtn.textContent = "✔️ Önerilerden Çıkarıldı";
-      markWatchedBtn.classList.add("marked");
-      markWatchedBtn.disabled = true;
-      showToast("Yapım listeden çıkarıldı, bir daha önerilmeyecek.");
-    });
-
     if (!imdbId) {
-      plotBox.textContent = "IMDb ID bulunamadı."; plotBox.classList.remove("loading");
-      posterBox.innerHTML = "Kapak<br>bulunamadı"; 
-      markWatchedBtn.disabled = true;
+      document.getElementById("plotBox").textContent = "IMDb ID bulunamadı.";
+      document.getElementById("plotBox").classList.remove("loading");
       return;
     }
 
     try {
-      const { poster, plot, providers } = await fetchDetails(imdbId);
-      
-      if (poster) {
+      const d = await getDetails(imdbId, type, csvRuntime);
+
+      const posterBox = document.getElementById("posterBox");
+      if (d.poster) {
         const img = document.createElement("img");
-        img.src = poster; img.className = "poster"; img.alt = title;
+        img.src = d.poster; img.className = "poster"; img.alt = title;
         img.onerror = () => { posterBox.innerHTML = "Kapak<br>bulunamadı"; };
         posterBox.replaceWith(img);
-      } else { posterBox.innerHTML = "Kapak<br>bulunamadı"; }
-      
-      plotBox.textContent = plot || "Konu bilgisi bulunamadı.";
+      } else {
+        posterBox.innerHTML = "Kapak<br>bulunamadı";
+      }
+
+      // Runtime rozetini ekle
+      const rb = runtimeBadgeHtml(d.runtime);
+      if (rb) document.getElementById("badges").insertAdjacentHTML("beforeend", rb);
+
+      const plotBox = document.getElementById("plotBox");
+      plotBox.textContent = d.plotTr || d.plotEn || "Konu bilgisi bulunamadı.";
       plotBox.classList.remove("loading");
-
-      if (providers && providers.length > 0) {
-        providersBox.style.display = "block";
-        providersList.innerHTML = "";
-        providers.forEach(p => {
-          const item = document.createElement("div");
-          item.className = "provider-item";
-          let logoHtml = "";
-          if (p.logo_path) logoHtml = `<img src="https://image.tmdb.org/t/p/w92${p.logo_path}" alt="${p.provider_name}">`;
-          item.innerHTML = `${logoHtml} <span>${p.provider_name}</span>`;
-          providersList.appendChild(item);
-        });
-      } else { providersBox.style.display = "none"; }
-
     } catch (err) {
-      plotBox.textContent = "Detaylar alınamadı: " + err.message; plotBox.classList.remove("loading");
-      posterBox.innerHTML = "Kapak<br>bulunamadı";
+      document.getElementById("plotBox").textContent = "Detaylar alınamadı: " + err.message;
+      document.getElementById("plotBox").classList.remove("loading");
+      const pb = document.getElementById("posterBox");
+      if (pb) pb.innerHTML = "Kapak<br>bulunamadı";
     }
   }
 
   function escapeHtml(s) {
-    return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+    return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&", "<": "<", ">": ">", '"': """, "'": "'" }[c]));
   }
 
   init();
