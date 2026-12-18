@@ -24,10 +24,18 @@
     border-radius: 14px; padding: 20px; margin-bottom: 18px;
   }
   label { display: block; font-size: .85rem; color: var(--muted); margin-bottom: 6px; }
-  input[type="file"] {
-    width: 100%; padding: 12px; background: #10131a;
-    border: 1px dashed var(--border); border-radius: 10px;
-    color: var(--text); cursor: pointer;
+  #dropZone {
+    width: 100%; padding: 22px; text-align: center;
+    background: #10131a; border: 1px dashed var(--border);
+    border-radius: 10px; color: var(--muted); cursor: pointer;
+    transition: .15s;
+  }
+  #dropZone.drag { border-color: var(--accent); color: var(--accent); background: rgba(245,197,24,.08); }
+  #dropZone strong { color: var(--text); }
+  #fileInput {
+    width: 100%; padding: 10px; margin-top: 10px; background: #10131a;
+    border: 1px solid var(--border); border-radius: 10px;
+    color: var(--text); cursor: pointer; font-size: .85rem;
   }
   .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
   @media (max-width: 600px) { .grid { grid-template-columns: 1fr; } }
@@ -116,7 +124,8 @@
 
   <div class="card">
     <label>1. IMDb CSV dosyan</label>
-    <input type="file" id="fileInput" accept=".csv,text/csv,*/*" />
+    <div id="dropZone">📂 CSV dosyanı buraya <strong>sürükle-bırak</strong> ya da tıkla</div>
+    <input type="file" id="fileInput" />
     <div class="stats-row">
       <div class="stats" id="fileStats">Henüz dosya yüklenmedi.</div>
       <button class="btn-clear" id="clearBtn">Watchlist'i temizle</button>
@@ -158,16 +167,21 @@
   const LS_WATCHLIST = "imdb_rp_watchlist_v1";
   const LS_FILTERS   = "imdb_rp_filters_v1";
   const LS_CACHE     = "imdb_rp_cache_v1";
+  const LS_COOLDOWN  = "imdb_rp_cooldown_v1";
   const OMDB_KEY     = "2e0bedea";
   const TYPES = ["Movie", "TV Series", "TV Mini Series"];
+  const COOLDOWN_MIN_POOL = 20; // Bu sayının altında cooldown uygulanmaz
 
   let allRows = [];
   let selectedGenres = new Set();
   let selectedTypes  = new Set();
   let availableGenres = [];
   let cache = {};
+  let cooldown = {};
+  let lastFilterSig = null;
 
   const fileInput   = document.getElementById("fileInput");
+  const dropZone    = document.getElementById("dropZone");
   const fileStats   = document.getElementById("fileStats");
   const clearBtn    = document.getElementById("clearBtn");
   const genresEl    = document.getElementById("genres");
@@ -215,6 +229,16 @@
   function loadCache() {
     try { return JSON.parse(localStorage.getItem(LS_CACHE)) || {}; } catch { return {}; }
   }
+  function saveCooldown() {
+    try { localStorage.setItem(LS_COOLDOWN, JSON.stringify({ sig: lastFilterSig, cooldown })); } catch {}
+  }
+  function loadCooldown() {
+    try {
+      const raw = localStorage.getItem(LS_COOLDOWN);
+      if (!raw) return null;
+      return JSON.parse(raw);
+    } catch { return null; }
+  }
 
   function normalizeRow(row) {
     const clean = {};
@@ -225,9 +249,35 @@
     return clean;
   }
 
+  // ---------- Filtre imzası ----------
+  function filterSignature() {
+    const g = [...selectedGenres].sort().join("|");
+    const t = [...selectedTypes].sort().join("|");
+    const lo = parseFloat(minRatingEl.value).toFixed(1);
+    const hi = parseFloat(maxRatingEl.value).toFixed(1);
+    return `g=${g};t=${t};r=${lo}-${hi}`;
+  }
+
+  function resetCooldownIfFiltersChanged() {
+    const sig = filterSignature();
+    if (sig !== lastFilterSig) {
+      lastFilterSig = sig;
+      cooldown = {};
+      saveCooldown();
+      console.log("[IMDb RP] filtre değişti, cooldown sıfırlandı:", sig);
+    }
+  }
+
   // ---------- Başlangıç ----------
   function init() {
     cache = loadCache();
+
+    const savedCd = loadCooldown();
+    if (savedCd && typeof savedCd === "object") {
+      lastFilterSig = savedCd.sig || null;
+      cooldown = savedCd.cooldown || {};
+    }
+
     const saved = loadWatchlist();
     if (saved) { allRows = saved.rows; renderWatchlistLoaded(saved.savedAt); }
     else { renderWatchlistEmpty(); }
@@ -240,7 +290,9 @@
       if (typeof f.min === "number") minRatingEl.value = f.min;
       if (typeof f.max === "number") maxRatingEl.value = f.max;
     }
-    applyFilterUI(); syncSliders();
+    applyFilterUI();
+    syncSliders();
+    resetCooldownIfFiltersChanged();
   }
 
   function renderWatchlistLoaded(savedAt) {
@@ -253,59 +305,66 @@
     clearBtn.classList.remove("show");
   }
 
-  // ---------- CSV: her zaman tetiklenen dinleyici ----------
-  fileInput.addEventListener("change", (e) => {
-    const file = e.target.files && e.target.files[0];
-    console.log("[IMDb RP] change fired:", file && file.name, file && file.size);
+  // ---------- Dosya işleme ----------
+  function handleFile(file) {
+    console.log("[IMDb RP] handleFile:", file && file.name, file && file.size, file && file.type);
     if (!file) { setError("Dosya seçilmedi."); return; }
     if (file.size === 0) { setError("Dosya boş (0 byte)."); return; }
 
-    fileStats.textContent = `Dosya seçildi: ${file.name} (${file.size} byte) — okunuyor…`;
-    console.log("[IMDb RP] PapaParse başlıyor");
+    fileStats.textContent = `Okunuyor: ${file.name} (${file.size} byte)…`;
 
-    Papa.parse(file, {
-      header: true,
-      skipEmptyLines: true,
-      dynamicTyping: false,
-      complete: (results) => {
-        console.log("[IMDb RP] parse tamam:", results);
-        if (results.errors && results.errors.length) {
-          console.warn("[IMDb RP] parse uyarıları:", results.errors);
-        }
-        const rowsRaw = results.data || [];
-        if (rowsRaw.length === 0) {
-          setError("CSV boş veya satır bulunamadı. İçerik: " + JSON.stringify(results).slice(0, 200));
-          return;
-        }
-        const firstRaw = rowsRaw[0];
-        const keys = Object.keys(firstRaw).map(k => k.replace(/^\uFEFF/, "").trim());
-        console.log("[IMDb RP] sütunlar:", keys);
+    const reader = new FileReader();
+    reader.onerror = () => setError("Dosya okunamadı (FileReader hatası).");
+    reader.onload = () => {
+      let text = String(reader.result || "");
+      if (text.charCodeAt(0) === 0xFEFF) text = text.slice(1);
 
-        if (!keys.includes("Title")) {
-          setError("'Title' sütunu bulunamadı. Bulunan sütunlar: " + keys.join(", "));
-          return;
-        }
+      Papa.parse(text, {
+        header: true,
+        skipEmptyLines: true,
+        dynamicTyping: false,
+        complete: (results) => {
+          const rowsRaw = results.data || [];
+          if (rowsRaw.length === 0) { setError("CSV boş veya satır bulunamadı."); return; }
+          const firstRaw = rowsRaw[0];
+          const keys = Object.keys(firstRaw).map(k => k.replace(/^\uFEFF/, "").trim());
 
-        allRows = rowsRaw.map(normalizeRow).filter(r => r["Title"] && r["Title"].trim() !== "");
-        if (allRows.length === 0) {
-          setError("Geçerli satır yok (Title boş).");
-          return;
-        }
+          if (!keys.includes("Title")) {
+            setError("'Title' sütunu bulunamadı. Bulunan sütunlar: " + keys.join(", "));
+            return;
+          }
 
-        saveWatchlist(allRows);
-        renderWatchlistLoaded(Date.now());
-        buildGenres(); buildTypes(); pruneSelections();
-        applyFilterUI(); syncSliders(); saveFilters();
-        console.log("[IMDb RP] yüklendi:", allRows.length, "yapım");
-      },
-      error: (err) => {
-        console.error("[IMDb RP] PapaParse hata:", err);
-        setError("CSV okunamadı: " + (err && err.message ? err.message : String(err)));
-      },
-    });
+          allRows = rowsRaw.map(normalizeRow).filter(r => r["Title"] && r["Title"].trim() !== "");
+          if (allRows.length === 0) { setError("Geçerli satır yok (Title boş)."); return; }
 
-    // Aynı dosyanın tekrar seçilebilmesi için input'u sıfırla
-    fileInput.value = "";
+          saveWatchlist(allRows);
+          renderWatchlistLoaded(Date.now());
+          buildGenres(); buildTypes(); pruneSelections();
+          applyFilterUI(); syncSliders(); saveFilters();
+          resetCooldownIfFiltersChanged();
+          console.log("[IMDb RP] yüklendi:", allRows.length, "yapım");
+        },
+        error: (err) => {
+          console.error("[IMDb RP] PapaParse hata:", err);
+          setError("CSV ayrıştırılamadı: " + (err && err.message ? err.message : String(err)));
+        },
+      });
+    };
+    reader.readAsText(file, "UTF-8");
+  }
+
+  fileInput.addEventListener("change", (e) => {
+    const file = e.target.files && e.target.files[0];
+    handleFile(file);
+  });
+
+  dropZone.addEventListener("click", () => fileInput.click());
+  dropZone.addEventListener("dragover", (e) => { e.preventDefault(); dropZone.classList.add("drag"); });
+  dropZone.addEventListener("dragleave", () => dropZone.classList.remove("drag"));
+  dropZone.addEventListener("drop", (e) => {
+    e.preventDefault(); dropZone.classList.remove("drag");
+    const file = e.dataTransfer.files && e.dataTransfer.files[0];
+    handleFile(file);
   });
 
   clearBtn.addEventListener("click", () => {
@@ -313,9 +372,12 @@
     clearWatchlist(); allRows = [];
     selectedGenres.clear(); selectedTypes.clear();
     minRatingEl.value = 0; maxRatingEl.value = 10;
+    fileInput.value = "";
     renderWatchlistEmpty();
     buildGenres(); buildTypes(); applyFilterUI(); syncSliders();
-    saveFilters(); resultEl.classList.remove("show"); resultEl.innerHTML = "";
+    saveFilters();
+    cooldown = {}; lastFilterSig = filterSignature(); saveCooldown();
+    resultEl.classList.remove("show"); resultEl.innerHTML = "";
   });
 
   // ---------- Tür / Tip ----------
@@ -332,7 +394,7 @@
       chip.addEventListener("click", () => {
         if (selectedGenres.has(g)) { selectedGenres.delete(g); chip.classList.remove("active"); }
         else { selectedGenres.add(g); chip.classList.add("active"); }
-        saveFilters(); updateMatchStats();
+        saveFilters(); resetCooldownIfFiltersChanged(); updateMatchStats();
       });
       genresEl.appendChild(chip);
     });
@@ -345,7 +407,7 @@
       btn.addEventListener("click", () => {
         if (selectedTypes.has(t)) { selectedTypes.delete(t); btn.classList.remove("active"); }
         else { selectedTypes.add(t); btn.classList.add("active"); }
-        saveFilters(); updateMatchStats();
+        saveFilters(); resetCooldownIfFiltersChanged(); updateMatchStats();
       });
       typesEl.appendChild(btn);
     });
@@ -367,8 +429,8 @@
     maxValEl.textContent = hi.toFixed(1);
     updateMatchStats();
   }
-  minRatingEl.addEventListener("input", () => { syncSliders(); saveFilters(); });
-  maxRatingEl.addEventListener("input", () => { syncSliders(); saveFilters(); });
+  minRatingEl.addEventListener("input", () => { syncSliders(); saveFilters(); resetCooldownIfFiltersChanged(); });
+  maxRatingEl.addEventListener("input", () => { syncSliders(); saveFilters(); resetCooldownIfFiltersChanged(); });
 
   // ---------- Filtreleme ----------
   function getFiltered() {
@@ -395,14 +457,59 @@
     emptyNote.style.display = filtered.length === 0 ? "block" : "none";
   }
 
-  // ---------- Rastgele seç ----------
+  // ---------- Rastgele seç (pool >= 20 ise N/4 cooldown) ----------
+  function pickWithCooldown(filtered) {
+    const total = filtered.length;
+
+    // Havuz 20'den azsa cooldown uygulanmaz, mevcut cooldown da temizlenir
+    if (total < COOLDOWN_MIN_POOL) {
+      cooldown = {};
+      saveCooldown();
+      return filtered[Math.floor(Math.random() * filtered.length)];
+    }
+
+    const cdLen = Math.max(1, Math.floor(total / 4));
+
+    // Cooldown'u devam edenleri çıkar
+    let eligible = filtered.filter(r => {
+      const id = (r["Const"] || "").trim();
+      if (!id) return true;
+      return !(cooldown[id] > 0);
+    });
+
+    // Hepsi cooldown'daysa sıfırla
+    if (eligible.length === 0) {
+      console.warn("[IMDb RP] tüm yapımlar cooldown'da, sıfırlanıyor");
+      cooldown = {}; saveCooldown();
+      eligible = filtered;
+    }
+
+    const pick = eligible[Math.floor(Math.random() * eligible.length)];
+
+    // Tüm cooldown sayaçlarını 1 azalt (bu pick hakkı geçti)
+    for (const id in cooldown) {
+      if (cooldown[id] > 0) cooldown[id] -= 1;
+      if (cooldown[id] <= 0) delete cooldown[id];
+    }
+
+    // Seçilen yapıma yeni cooldown ata
+    const pickId = (pick["Const"] || "").trim();
+    if (pickId) cooldown[pickId] = cdLen;
+    saveCooldown();
+
+    console.log("[IMDb RP] seçilen:", pick["Title"], "| havuz:", total, "| cooldown:", cdLen);
+    return pick;
+  }
+
   pickBtn.addEventListener("click", async () => {
     const filtered = getFiltered();
     if (filtered.length === 0) return;
-    const pick = filtered[Math.floor(Math.random() * filtered.length)];
+    resetCooldownIfFiltersChanged();
+    const pick = pickWithCooldown(filtered);
     await renderResult(pick);
   });
 
+  // ---------- OMDb + çeviri + runtime ----------
   function parseMinutes(str) {
     if (!str || str === "N/A") return null;
     const m = /(\d+)\s*min/i.exec(str);
