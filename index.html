@@ -105,6 +105,11 @@
   }
   .badge.rating { background: rgba(245,197,24,.15); color: var(--accent); border-color: rgba(245,197,24,.3); }
   .badge.runtime { background: rgba(79,140,255,.15); color: var(--accent2); border-color: rgba(79,140,255,.35); }
+  .badge.provider { background: rgba(46,204,113,.15); color: #7ee2a8; border-color: rgba(46,204,113,.35); }
+  .badge.rent { background: rgba(241,196,15,.12); color: #f5d76e; border-color: rgba(241,196,15,.35); }
+  .badge.buy { background: rgba(155,89,182,.15); color: #c39bd3; border-color: rgba(155,89,182,.35); }
+  .providers-row { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0; align-items: center; }
+  .providers-label { font-size: .8rem; color: var(--muted); }
   .plot {
     font-size: .9rem; line-height: 1.6; color: #c5c9d4;
     margin: 12px 0; padding: 12px; background: #10131a;
@@ -169,6 +174,7 @@
   const LS_CACHE     = "imdb_rp_cache_v1";
   const LS_COOLDOWN  = "imdb_rp_cooldown_v1";
   const OMDB_KEY     = "2e0bedea";
+  const TMDB_TOKEN   = "eyJhbGciOiJIUzI1NiJ9.eyJhdWQiOiJhY2Y3NGI0M2I0MTQ2OWRkODczY2MyYTg3NzA5YTY0OCIsIm5iZiI6MTc5NjQ2OTE2MS4xLCJzdWIiOiI2YjEzZjFhOTJhZTliNzVhN2FkZTBlMzgiLCJzY29wZXMiOlsiYXBpX3JlYWQiXSwidmVyc2lvbiI6MX0.tg8TY5dETu5Cj7yQX--yjBNfcB-oJVwWsltO66WxyAk";
   const TYPES = ["Movie", "TV Series", "TV Mini Series"];
   const COOLDOWN_MIN_POOL = 20;
 
@@ -307,7 +313,6 @@
 
   // ---------- Dosya işleme ----------
   function handleFile(file) {
-    console.log("[IMDb RP] handleFile:", file && file.name, file && file.size, file && file.type);
     if (!file) { setError("Dosya seçilmedi."); return; }
     if (file.size === 0) { setError("Dosya boş (0 byte)."); return; }
 
@@ -476,7 +481,6 @@
     });
 
     if (eligible.length === 0) {
-      console.warn("[IMDb RP] tüm yapımlar cooldown'da, sıfırlanıyor");
       cooldown = {}; saveCooldown();
       eligible = filtered;
     }
@@ -491,8 +495,6 @@
     const pickId = (pick["Const"] || "").trim();
     if (pickId) cooldown[pickId] = cdLen;
     saveCooldown();
-
-    console.log("[IMDb RP] seçilen:", pick["Title"], "| havuz:", total, "| cooldown:", cdLen);
     return pick;
   }
 
@@ -504,7 +506,7 @@
     await renderResult(pick);
   });
 
-  // ---------- Yardımcılar: süre & bölüm ----------
+  // ---------- Yardımcılar: süre ----------
   function parseMinutes(str) {
     if (!str || str === "N/A") return null;
     const m = /(\d+)\s*min/i.exec(str);
@@ -526,7 +528,6 @@
     return total;
   }
 
-  // TVmaze: IMDb ID ile dizi bilgisi (anahtar gerekmez)
   async function getTVmazeData(imdbId) {
     try {
       const res = await fetch(`https://api.tvmaze.com/lookup/shows?imdb=${encodeURIComponent(imdbId)}`);
@@ -534,21 +535,18 @@
       const show = await res.json();
       if (!show || !show.id) return null;
 
-      // Bölümleri de çekelim (tek istekte tüm bölümler gelir)
       let episodes = [];
       try {
         const epRes = await fetch(`https://api.tvmaze.com/shows/${show.id}/episodes`);
         if (epRes.ok) episodes = await epRes.json();
       } catch {}
 
-      // Bölüm süreleri ortalaması (varsa)
       let avgEp = null;
       const runtimes = episodes.map(e => e.runtime).filter(x => typeof x === "number" && x > 0);
       if (runtimes.length) {
         avgEp = Math.round(runtimes.reduce((a, b) => a + b, 0) / runtimes.length);
       }
       if (!avgEp) {
-        // Show seviyesindeki ortalama/verilen runtime
         if (typeof show.averageRuntime === "number" && show.averageRuntime > 0) avgEp = Math.round(show.averageRuntime);
         else if (typeof show.runtime === "number" && show.runtime > 0) avgEp = show.runtime;
       }
@@ -561,8 +559,49 @@
     } catch { return null; }
   }
 
+  // ---------- TMDB: nerede izlenir (Türkiye) ----------
+  async function getWatchProviders(imdbId) {
+    try {
+      const headers = { Authorization: `Bearer ${TMDB_TOKEN}`, accept: "application/json" };
+
+      const findRes = await fetch(
+        `https://api.themoviedb.org/3/find/${encodeURIComponent(imdbId)}?external_source=imdb_id&language=tr-TR`,
+        { headers }
+      );
+      if (!findRes.ok) return null;
+      const findData = await findRes.json();
+
+      const movie = (findData.movie_results || [])[0];
+      const tv = (findData.tv_results || [])[0];
+      const tmdbId = movie ? movie.id : (tv ? tv.id : null);
+      const mediaType = movie ? "movie" : (tv ? "tv" : null);
+      if (!tmdbId) return null;
+
+      const provRes = await fetch(
+        `https://api.themoviedb.org/3/${mediaType}/${tmdbId}/watch/providers`,
+        { headers }
+      );
+      if (!provRes.ok) return null;
+      const provData = await provRes.json();
+      const tr = provData.results && provData.results.TR;
+      if (!tr) return { found: false };
+
+      const pick = (arr) => (arr || []).map(p => p.provider_name).filter(Boolean);
+      return {
+        found: true,
+        flatrate: pick(tr.flatrate),
+        free: pick(tr.free),
+        ads: pick(tr.ads),
+        rent: pick(tr.rent),
+        buy: pick(tr.buy),
+        link: tr.link || null,
+      };
+    } catch { return null; }
+  }
+
   async function getDetails(imdbId, titleType, csvRuntime) {
     if (cache[imdbId]) return cache[imdbId];
+
     const res = await fetch(`https://www.omdbapi.com/?apikey=${OMDB_KEY}&i=${imdbId}&plot=full`);
     const data = await res.json();
     if (data.Response === "False") throw new Error(data.Error || "OMDb hatası");
@@ -590,7 +629,7 @@
       let totalMin = null;
 
       if (rawMin) {
-        if (rawMin > 240) { // OMDb bazen toplam süre döndürür
+        if (rawMin > 240) {
           totalMin = rawMin;
           if (episodes) epMin = Math.round(rawMin / episodes);
         } else {
@@ -599,7 +638,6 @@
         }
       }
 
-      // Eksik varsa TVmaze'den tamamla
       if (!episodes || !epMin) {
         const tv = await getTVmazeData(imdbId);
         if (tv) {
@@ -616,10 +654,13 @@
       runtimeInfo = { kind: "movie", mins };
     }
 
+    // Nerede izlenir (TMDB / JustWatch TR)
+    const providers = await getWatchProviders(imdbId);
+
     const out = {
       poster: (data.Poster && data.Poster !== "N/A") ? data.Poster : null,
       plotEn: (data.Plot && data.Plot !== "N/A") ? data.Plot : null,
-      plotTr, runtime: runtimeInfo,
+      plotTr, runtime: runtimeInfo, providers,
     };
     cache[imdbId] = out; saveCache(); return out;
   }
@@ -633,6 +674,28 @@
     if (rt.epMin) parts.push(`bölüm ~${rt.epMin} dk`);
     if (rt.totalMin) parts.push(`toplam ~${rt.totalMin} dk`);
     return parts.length ? `<span class="badge runtime">📺 ${parts.join(" · ")}</span>` : "";
+  }
+
+  function providersRowHtml(wp) {
+    if (!wp) return "";
+    if (wp.found === false) {
+      return `<div class="providers-row"><span class="providers-label">🇹🇷 Türkiye'de yasal streaming kaynağı bulunamadı.</span></div>`;
+    }
+    const badge = (names, cls) => names.map(n => `<span class="badge ${cls}">${escapeHtml(n)}</span>`).join("");
+    const chunks = [];
+    if (wp.flatrate && wp.flatrate.length) chunks.push(`<span class="providers-label">Abonelik:</span> ${badge(wp.flatrate, "provider")}`);
+    if (wp.free && wp.free.length)     chunks.push(`<span class="providers-label">Ücretsiz:</span> ${badge(wp.free, "provider")}`);
+    if (wp.ads && wp.ads.length)       chunks.push(`<span class="providers-label">Reklamlı:</span> ${badge(wp.ads, "provider")}`);
+    if (wp.rent && wp.rent.length)     chunks.push(`<span class="providers-label">Kiralama:</span> ${badge(wp.rent, "rent")}`);
+    if (wp.buy && wp.buy.length)       chunks.push(`<span class="providers-label">Satın alma:</span> ${badge(wp.buy, "buy")}`);
+
+    if (!chunks.length) {
+      return `<div class="providers-row"><span class="providers-label">🇹🇷 Türkiye'de yasal streaming kaynağı bulunamadı.</span></div>`;
+    }
+    const linkHtml = wp.link
+      ? `<a href="${wp.link}" target="_blank" rel="noopener" style="font-size:.8rem;">JustWatch'ta gör ↗</a>`
+      : "";
+    return `<div class="providers-row">${chunks.join("")} ${linkHtml}</div>`;
   }
 
   async function renderResult(r) {
@@ -651,6 +714,7 @@
         <div class="info">
           <h2>${escapeHtml(title)}</h2>
           <div class="badges" id="badges"></div>
+          <div id="providersBox"></div>
           <div class="plot loading" id="plotBox">Konu yükleniyor…</div>
           ${url ? `<a href="${url}" target="_blank" rel="noopener">IMDb sayfasında aç ↗</a>` : ""}
         </div>
@@ -684,6 +748,7 @@
       }
       const rb = runtimeBadgeHtml(d.runtime);
       if (rb) document.getElementById("badges").insertAdjacentHTML("beforeend", rb);
+      document.getElementById("providersBox").innerHTML = providersRowHtml(d.providers);
       const plotBox = document.getElementById("plotBox");
       plotBox.textContent = d.plotTr || d.plotEn || "Konu bilgisi bulunamadı.";
       plotBox.classList.remove("loading");
