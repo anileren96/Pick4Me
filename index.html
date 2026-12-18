@@ -106,6 +106,7 @@
   .info a { color: var(--accent2); text-decoration: none; font-size: .9rem; }
   .info a:hover { text-decoration: underline; }
   .empty-note { color: #ff8a8a; font-size: .85rem; margin-top: 8px; display: none; }
+  .err { color: #ff8a8a; }
 </style>
 </head>
 <body>
@@ -115,7 +116,7 @@
 
   <div class="card">
     <label>1. IMDb CSV dosyan</label>
-    <input type="file" id="fileInput" accept=".csv" />
+    <input type="file" id="fileInput" accept=".csv,text/csv,*/*" />
     <div class="stats-row">
       <div class="stats" id="fileStats">Henüz dosya yüklenmedi.</div>
       <button class="btn-clear" id="clearBtn">Watchlist'i temizle</button>
@@ -180,6 +181,11 @@
   const emptyNote   = document.getElementById("emptyNote");
   const resultEl    = document.getElementById("result");
 
+  function setError(msg) {
+    fileStats.innerHTML = `<span class="err">❌ ${msg}</span>`;
+    console.error("[IMDb RP] " + msg);
+  }
+
   // ---------- localStorage ----------
   function saveWatchlist(rows) {
     try { localStorage.setItem(LS_WATCHLIST, JSON.stringify({ savedAt: Date.now(), rows })); }
@@ -210,6 +216,15 @@
     try { return JSON.parse(localStorage.getItem(LS_CACHE)) || {}; } catch { return {}; }
   }
 
+  function normalizeRow(row) {
+    const clean = {};
+    for (const k in row) {
+      const key = k.replace(/^\uFEFF/, "").trim();
+      clean[key] = row[k];
+    }
+    return clean;
+  }
+
   // ---------- Başlangıç ----------
   function init() {
     cache = loadCache();
@@ -238,26 +253,59 @@
     clearBtn.classList.remove("show");
   }
 
-  // ---------- CSV ----------
+  // ---------- CSV: her zaman tetiklenen dinleyici ----------
   fileInput.addEventListener("change", (e) => {
-    const file = e.target.files[0];
-    if (!file) return;
-    fileStats.textContent = "Okunuyor...";
+    const file = e.target.files && e.target.files[0];
+    console.log("[IMDb RP] change fired:", file && file.name, file && file.size);
+    if (!file) { setError("Dosya seçilmedi."); return; }
+    if (file.size === 0) { setError("Dosya boş (0 byte)."); return; }
+
+    fileStats.textContent = `Dosya seçildi: ${file.name} (${file.size} byte) — okunuyor…`;
+    console.log("[IMDb RP] PapaParse başlıyor");
+
     Papa.parse(file, {
-      header: true, skipEmptyLines: true,
+      header: true,
+      skipEmptyLines: true,
+      dynamicTyping: false,
       complete: (results) => {
-        allRows = results.data.map((row) => {
-          const clean = {};
-          for (const k in row) clean[k.trim()] = row[k];
-          return clean;
-        }).filter((r) => r["Title"] && r["Title"].trim() !== "");
+        console.log("[IMDb RP] parse tamam:", results);
+        if (results.errors && results.errors.length) {
+          console.warn("[IMDb RP] parse uyarıları:", results.errors);
+        }
+        const rowsRaw = results.data || [];
+        if (rowsRaw.length === 0) {
+          setError("CSV boş veya satır bulunamadı. İçerik: " + JSON.stringify(results).slice(0, 200));
+          return;
+        }
+        const firstRaw = rowsRaw[0];
+        const keys = Object.keys(firstRaw).map(k => k.replace(/^\uFEFF/, "").trim());
+        console.log("[IMDb RP] sütunlar:", keys);
+
+        if (!keys.includes("Title")) {
+          setError("'Title' sütunu bulunamadı. Bulunan sütunlar: " + keys.join(", "));
+          return;
+        }
+
+        allRows = rowsRaw.map(normalizeRow).filter(r => r["Title"] && r["Title"].trim() !== "");
+        if (allRows.length === 0) {
+          setError("Geçerli satır yok (Title boş).");
+          return;
+        }
+
         saveWatchlist(allRows);
         renderWatchlistLoaded(Date.now());
         buildGenres(); buildTypes(); pruneSelections();
         applyFilterUI(); syncSliders(); saveFilters();
+        console.log("[IMDb RP] yüklendi:", allRows.length, "yapım");
       },
-      error: (err) => { fileStats.textContent = "Hata: " + err.message; },
+      error: (err) => {
+        console.error("[IMDb RP] PapaParse hata:", err);
+        setError("CSV okunamadı: " + (err && err.message ? err.message : String(err)));
+      },
     });
+
+    // Aynı dosyanın tekrar seçilebilmesi için input'u sıfırla
+    fileInput.value = "";
   });
 
   clearBtn.addEventListener("click", () => {
@@ -265,7 +313,7 @@
     clearWatchlist(); allRows = [];
     selectedGenres.clear(); selectedTypes.clear();
     minRatingEl.value = 0; maxRatingEl.value = 10;
-    fileInput.value = ""; renderWatchlistEmpty();
+    renderWatchlistEmpty();
     buildGenres(); buildTypes(); applyFilterUI(); syncSliders();
     saveFilters(); resultEl.classList.remove("show"); resultEl.innerHTML = "";
   });
@@ -355,9 +403,7 @@
     await renderResult(pick);
   });
 
-  // ---------- OMDb + çeviri + runtime ----------
   function parseMinutes(str) {
-    // "45 min" veya "142 min" -> number; "1 h 45 min" -> 105
     if (!str || str === "N/A") return null;
     const m = /(\d+)\s*min/i.exec(str);
     const h = /(\d+)\s*h/i.exec(str);
@@ -367,21 +413,19 @@
   }
 
   async function getTotalEpisodes(imdbId, totalSeasons) {
-    // Her sezonu sorgula ve bölüm sayılarını topla
     let total = 0;
     for (let s = 1; s <= totalSeasons; s++) {
-      const res = await fetch(`https://www.omdbapi.com/?apikey=${OMDB_KEY}&i=${imdbId}&Season=${s}`);
-      const data = await res.json();
-      if (data && data.Response === "True" && Array.isArray(data.Episodes)) {
-        total += data.Episodes.length;
-      }
+      try {
+        const res = await fetch(`https://www.omdbapi.com/?apikey=${OMDB_KEY}&i=${imdbId}&Season=${s}`);
+        const data = await res.json();
+        if (data && data.Response === "True" && Array.isArray(data.Episodes)) total += data.Episodes.length;
+      } catch {}
     }
     return total;
   }
 
   async function getDetails(imdbId, titleType, csvRuntime) {
     if (cache[imdbId]) return cache[imdbId];
-
     const res = await fetch(`https://www.omdbapi.com/?apikey=${OMDB_KEY}&i=${imdbId}&plot=full`);
     const data = await res.json();
     if (data.Response === "False") throw new Error(data.Error || "OMDb hatası");
@@ -395,17 +439,13 @@
       } catch { plotTr = null; }
     }
 
-    // Runtime bilgisi
     let runtimeInfo = null;
     const isSeries = (titleType || "").trim() === "TV Series" || (titleType || "").trim() === "TV Mini Series";
-
     if (isSeries) {
       const seasons = parseInt(data.totalSeasons, 10) || null;
-      const epMin = parseMinutes(data.Runtime); // OMDb: dizi için bölüm süresi
+      const epMin = parseMinutes(data.Runtime);
       let episodes = null;
-      if (seasons) {
-        try { episodes = await getTotalEpisodes(imdbId, seasons); } catch {}
-      }
+      if (seasons) { try { episodes = await getTotalEpisodes(imdbId, seasons); } catch {} }
       runtimeInfo = { kind: "series", seasons, episodes, epMin };
     } else {
       const mins = parseMinutes(data.Runtime) || (csvRuntime ? parseInt(csvRuntime, 10) : null);
@@ -415,20 +455,14 @@
     const out = {
       poster: (data.Poster && data.Poster !== "N/A") ? data.Poster : null,
       plotEn: (data.Plot && data.Plot !== "N/A") ? data.Plot : null,
-      plotTr: plotTr,
-      runtime: runtimeInfo,
+      plotTr, runtime: runtimeInfo,
     };
-    cache[imdbId] = out;
-    saveCache();
-    return out;
+    cache[imdbId] = out; saveCache(); return out;
   }
 
   function runtimeBadgeHtml(rt) {
     if (!rt) return "";
-    if (rt.kind === "movie") {
-      return rt.mins ? `<span class="badge runtime">🕒 ${rt.mins} dk</span>` : "";
-    }
-    // series
+    if (rt.kind === "movie") return rt.mins ? `<span class="badge runtime">🕒 ${rt.mins} dk</span>` : "";
     const parts = [];
     if (rt.seasons) parts.push(`${rt.seasons} sezon`);
     if (rt.episodes) parts.push(`${rt.episodes} bölüm`);
@@ -474,7 +508,6 @@
 
     try {
       const d = await getDetails(imdbId, type, csvRuntime);
-
       const posterBox = document.getElementById("posterBox");
       if (d.poster) {
         const img = document.createElement("img");
@@ -484,11 +517,8 @@
       } else {
         posterBox.innerHTML = "Kapak<br>bulunamadı";
       }
-
-      // Runtime rozetini ekle
       const rb = runtimeBadgeHtml(d.runtime);
       if (rb) document.getElementById("badges").insertAdjacentHTML("beforeend", rb);
-
       const plotBox = document.getElementById("plotBox");
       plotBox.textContent = d.plotTr || d.plotEn || "Konu bilgisi bulunamadı.";
       plotBox.classList.remove("loading");
@@ -501,7 +531,7 @@
   }
 
   function escapeHtml(s) {
-    return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&", "<": "<", ">": ">", '"': """, "'": "'" }[c]));
+    return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   }
 
   init();
